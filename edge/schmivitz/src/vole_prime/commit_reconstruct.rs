@@ -1,20 +1,20 @@
 #![allow(clippy::needless_range_loop)]
-use crate::parameters::T0;
-use crate::vole::crypto_primitives::{Com, H1, IV, Seed};
 use crate::vole_prime::all_but_one_vc::{open, reconstruct};
 use crate::vole_prime::convert_to_vole::convert_to_vole;
+use crate::vole_prime::crypto_primitives::{Com, H1, IV, Seed};
 use crate::vole_prime::crypto_primitives::{h1, pPRG};
+use crate::vole_prime::parameters::T0;
 use crate::vole_prime::reed_solomon::reed_solomon_encode;
-use rand::Rng;
 use proptest::bits::usize;
+use rand::RngExt;
 use rayon::prelude::*;
 use swanky_field::PrimeFiniteField;
 
 use super::all_but_one_vc::{chall_fp_vec_to_bytes_vec, get_chall_for_ith_tree};
 
-use crate::vole::all_but_one_vc::{Keys, commit};
-use crate::vole::all_but_one_vc::Decom;
-use crate::vole::all_but_one_vc::Pdecom;
+use crate::vole_prime::commitment::Decom;
+use crate::vole_prime::commitment::Pdecom;
+use crate::vole_prime::commitment::{Keys, commit};
 
 /// The spec is still under progress currently
 #[allow(dead_code)]
@@ -271,26 +271,24 @@ pub(crate) fn vole_commit<Fp: PrimeFiniteField + swanky_field_fft::FieldForFFT<2
 
     let hcom = *h1(&flat_com).as_ref(); */
 
-    
     // line VOLE.P1::8
     let split = kc * ell_hat;
     let U1: Vec<Fp> = rs_code[..split].to_vec();
     let P: Vec<Fp> = rs_code[split..].to_vec();
- 
+
     let mut C: Vec<Fp> = Vec::with_capacity(ell_hat * (nc - kc));
     for i in kc..nc {
         let parity_row = &rs_code[i * ell_hat..(i + 1) * ell_hat];
         C.extend(parity_row.iter().zip(&u[i]).map(|(p, u_ij)| *p - *u_ij));
     }
- 
+
     // line BAVC.Commit::9
     let mut flat_com: Vec<u8> = Vec::with_capacity(nc * 32);
     for com_i in com.iter().take(nc) {
         flat_com.extend_from_slice(com_i);
     }
- 
+
     let hcom = *h1(&flat_com).as_ref();
-    
 
     // line VOLE.P1::9
     Commit {
@@ -302,7 +300,6 @@ pub(crate) fn vole_commit<Fp: PrimeFiniteField + swanky_field_fft::FieldForFFT<2
         C: C,
     }
 }
-
 
 // line VOLE.P3::2
 pub(crate) fn vole_open<Fp: PrimeFiniteField>(
@@ -321,8 +318,7 @@ pub(crate) fn vole_open<Fp: PrimeFiniteField>(
     for i in 0..tau {
         let pdecom_i;
         // Getting the chall bytes of the correct tree
-        let ith_tree_chall_as_bytes =
-            get_chall_for_ith_tree(&chall_as_bytes, i, t0, Fp_bit_len);
+        let ith_tree_chall_as_bytes = get_chall_for_ith_tree(&chall_as_bytes, i, t0, Fp_bit_len);
         if i < t0 {
             pdecom_i = open(&decom[i], ith_tree_chall_as_bytes, d0);
         } else {
@@ -371,22 +367,24 @@ pub(crate) fn get_prime_ell_hat_len(l: usize) -> usize {
 mod test {
     use std::sync::Once;
 
-use rand::Rng;
+    use rand::RngExt;
     use swanky_field::{FiniteField, PrimeFiniteField};
-    use swanky_field_ff_primes::{Frs127p, F128p, F256p, F32p, F384p, F400p, F61p, F64p};
+    use swanky_field_ff_primes::{
+        F32p, F61p, F64p, F128p, F400p, Frs127p, Frs256p as F256p, Frs384p as F384p,
+    };
 
-    use crate::vole::all_but_one_vc::h1_on_coms;
-use crate::vole_prime::{
+    use crate::vole_prime::commitment::h1_on_coms;
+    use crate::vole_prime::{
         self,
         commit_reconstruct::vole_verify,
         // parameters::{Kc, Nc, D0, D1, N0, N1, T0, T1, TAU}
     };
 
-    use crate::parameters::{D0, D1, KC, NC, T0, TAU};
+    use crate::vole_prime::parameters::{D0, D1, KC, NC, T0, TAU};
 
-    use super::{get_prime_ell_hat_len, vole_commit, vole_open, Commit};
+    use super::{Commit, get_prime_ell_hat_len, vole_commit, vole_open};
 
-    use crate::vole::crypto_primitives::{Com, IV};
+    use crate::vole_prime::crypto_primitives::{Com, IV};
 
     static INIT: Once = Once::new();
     fn init_logger() {
@@ -404,13 +402,13 @@ use crate::vole_prime::{
     {
         // if log-level `RUST_LOG` not already set, then set to info
         init_logger();
-        
+
         let mut r: IV = [0; 16];
         let mut iv: IV = [0; 16];
 
         for idx in 0..16 {
-            r[idx] = rand::thread_rng().gen_range(0..(1 << 8) - 1) as u8;
-            iv[idx] = rand::thread_rng().gen_range(0..(1 << 8) - 1) as u8;
+            r[idx] = rand::rng().random_range(0..(1 << 8) - 1) as u8;
+            iv[idx] = rand::rng().random_range(0..(1 << 8) - 1) as u8;
         }
 
         let ell_hat = get_prime_ell_hat_len(1);
@@ -428,8 +426,7 @@ use crate::vole_prime::{
         let mut chall: Vec<Fp> = Vec::with_capacity(TAU);
         for _ in 0..TAU {
             chall.push(
-                Fp::try_from(rand::thread_rng().gen_range(0..(1 as u128) << 31) as u128)
-                    .expect("err"),
+                Fp::try_from(rand::rng().random_range(0..(1 as u128) << 31) as u128).expect("err"),
             );
         }
 

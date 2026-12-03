@@ -63,17 +63,19 @@
 // TODO: Implement repetitions to achieve soundness with smaller field sizes.
 
 use digest::Digest as CryptoDigest;
-use generic_array::typenum::Unsigned;
+use hybrid_array::typenum::Unsigned;
 use ndarray::{Array1, Array2, ArrayView1, Axis, concatenate};
-use rand::{CryptoRng, Rng, SeedableRng};
+use rand::CryptoRng;
+#[cfg(test)]
+use rand::SeedableRng;
 use sprs::{CsMat, TriMat};
 use std::ops::Range;
-use swanky_block::Block;
 use swanky_field::FiniteField;
 use swanky_field_fft::FieldForFFT;
+#[cfg(test)]
 use swanky_rng::SwankyRng;
 #[cfg(test)]
-use swanky_serialization::CanonicalSerialize;
+use vectoreyes::U8x16;
 
 type HashOutput<T> = digest::Output<T>;
 
@@ -81,7 +83,9 @@ type HashOutput<T> = digest::Output<T>;
 use proptest::{collection::vec as pvec, prelude::*, *};
 
 use crate::params::Params;
-use crate::util::*;
+#[cfg(test)]
+use crate::util::{TestField, TestHash, arb_test_field};
+use crate::util::{padd, psub};
 use crate::{merkle, security_warning::warn_vulnerabilities};
 use simple_arith_circuit::{Circuit, Op};
 
@@ -95,6 +99,7 @@ pub trait FieldForLigero:
     + num_traits::Num
     + num_traits::MulAdd<Output = Self>
     + ndarray::ScalarOperand
+    + sprs::MulAcc
     + std::fmt::Debug
 {
     /// Size of field, for use in parameter selection.
@@ -298,7 +303,7 @@ impl<Field: FieldForLigero, H: CryptoDigest> Secret<Field, H> {
     /// The `mask` should be a committed vector of random elements the same size
     /// as the shared portion of the witness. If there is no shared witness, it
     /// should be an empty vector.
-    fn new<R: Rng + CryptoRng>(
+    fn new<R: CryptoRng>(
         rng: &mut R,
         c: &Circuit<Field>,
         inp: &[Field],
@@ -399,7 +404,7 @@ impl Arbitrary for Secret<TestField, TestHash> {
             proptest::array::uniform16(0u8..),
         )
             .prop_map(|(ckt, inp, seed)| {
-                let mut rng = SwankyRng::from_seed(Block::from(seed));
+                let mut rng = SwankyRng::from_seed(U8x16::from(seed));
                 Secret::new(&mut rng, &ckt, &inp, None)
             })
             .boxed()
@@ -440,7 +445,7 @@ proptest! {
         }),
         seed: [u8;16],
     ) {
-        let mut rng = SwankyRng::from_seed(Block::from(seed));
+        let mut rng = SwankyRng::from_seed(U8x16::from(seed));
         let s = Secret::<_, TestHash>::new(&mut rng, &c, &i, None);
         let mut wires = Vec::new();
         let output = c.eval(&i, &mut wires)[0];
@@ -463,7 +468,7 @@ proptest! {
         rshared_vec in pvec(arb_test_field(), 10),
         seed: [u8;16],
     ) {
-        let mut rng = SwankyRng::from_seed(Block::from(seed));
+        let mut rng = SwankyRng::from_seed(U8x16::from(seed));
         let mut s: Secret<_, sha2::Sha256> = Secret::new(&mut rng, &c, &i, Some(0..10));
         let mut wires = Vec::new();
         let output = c.eval(&i, &mut wires)[0];
@@ -487,7 +492,7 @@ proptest! {
         (c, i) in simple_arith_circuit::circuitgen::arbitrary_zero_circuit::<TestField>(20, 50),
         seed: [u8;16],
     ) {
-        let mut rng = SwankyRng::from_seed(Block::from(seed));
+        let mut rng = SwankyRng::from_seed(U8x16::from(seed));
         let s: Secret<_, sha2::Sha256> = Secret::new(&mut rng, &c, &i, None);
         let mut wires = Vec::new();
         let output = c.eval(&i, &mut wires)[0];
@@ -510,7 +515,7 @@ proptest! {
         rshared_vec in pvec(arb_test_field(), 10),
         seed: [u8;16],
     ) {
-        let mut rng = SwankyRng::from_seed(Block::from(seed));
+        let mut rng = SwankyRng::from_seed(U8x16::from(seed));
         let mut s: Secret<_, sha2::Sha256> = Secret::new(&mut rng, &c, &i, Some(0..10));
         let mut wires = Vec::new();
         let output = c.eval(&i, &mut wires)[0];
@@ -659,7 +664,7 @@ pub struct Round3<Field> {
 
 impl<Field: FieldForLigero> Round3<Field> {
     /// Pick Verifier's columns to view.
-    fn new<R: Rng + CryptoRng>(params: &Params<Field>, rng: &mut R) -> Self {
+    fn new<R: CryptoRng>(params: &Params<Field>, rng: &mut R) -> Self {
         warn_vulnerabilities();
 
         Round3 {
@@ -819,7 +824,7 @@ fn make_ra<Field: FieldForLigero>(
 ) -> Array2<Field> {
     params.fft2_inverse_rows(
         (&Pa.view().transpose_into() * ra)
-            .into_shape((params.m, params.l))
+            .into_shape_with_order((params.m, params.l))
             .unwrap()
             .view(),
     )
@@ -841,7 +846,7 @@ fn make_ra_Iml_Pa_neg<Field: FieldForLigero>(
             .cloned()
             .chain(r_dot_P)
             .collect::<Array1<Field>>()
-            .into_shape((2 * params.m, params.l))
+            .into_shape_with_order((2 * params.m, params.l))
             .unwrap()
             .view(),
     )
@@ -966,7 +971,32 @@ fn make_qshared<Field: FieldForLigero>(
 
 /// Interactive Ligero implementation.
 pub mod interactive {
-    use super::*;
+    use std::ops::Range;
+
+    use digest::Digest as CryptoDigest;
+    use ndarray::{Array1, Array2, Axis, concatenate};
+    #[cfg(test)]
+    use proptest::{collection::vec as pvec, prelude::*, *};
+    use rand::CryptoRng;
+    #[cfg(test)]
+    use rand::SeedableRng;
+
+    use simple_arith_circuit::Circuit;
+    #[cfg(test)]
+    use swanky_field::FiniteRing;
+    #[cfg(test)]
+    use swanky_rng::SwankyRng;
+    #[cfg(test)]
+    use vectoreyes::U8x16;
+
+    #[cfg(test)]
+    use crate::util::{TestField, TestHash, arb_test_field};
+    use crate::{merkle, security_warning::warn_vulnerabilities};
+
+    use super::{
+        FieldForLigero, HashOutput, Params, Public, Round0, Round1, Round2, Round3, Round4, Secret,
+        expected_proof_size, make_p0, make_pa, make_qa, make_qadd, make_qshared, verify,
+    };
 
     /// Interactive Ligero prover.
     pub struct Prover<Field, H: CryptoDigest> {
@@ -975,7 +1005,7 @@ pub mod interactive {
 
     impl<Field: FieldForLigero, H: CryptoDigest> Prover<Field, H> {
         /// Create an interactive prover out of a circuit and witness.
-        pub fn new<R: Rng + CryptoRng>(
+        pub fn new<R: CryptoRng>(
             rng: &mut R,
             c: &Circuit<Field>,
             w: &[Field],
@@ -1210,7 +1240,7 @@ pub mod interactive {
         }
 
         /// Generate round-1 verifier message.
-        pub fn round1<R: Rng + CryptoRng>(&mut self, rng: &mut R, r0: Round0<H>) -> Round1<Field> {
+        pub fn round1<R: CryptoRng>(&mut self, rng: &mut R, r0: Round0<H>) -> Round1<Field> {
             let r1 = Round1::new(
                 &self.public.params,
                 self.shared().len(),
@@ -1225,11 +1255,7 @@ pub mod interactive {
         }
 
         /// Generate round-3 verifier message.
-        pub fn round3<R: Rng + CryptoRng>(
-            &mut self,
-            rng: &mut R,
-            r2: Round2<Field>,
-        ) -> Round3<Field> {
+        pub fn round3<R: CryptoRng>(&mut self, rng: &mut R, r2: Round2<Field>) -> Round3<Field> {
             let r3 = Round3::new(&self.public.params, rng);
 
             self.r2 = Some(r2);
@@ -1251,7 +1277,7 @@ pub mod interactive {
 
     #[test]
     fn test_small() {
-        let mut rng = SwankyRng::from_entropy();
+        let mut rng = SwankyRng::from_rng(&mut rand::rng());
         let (ckt, w) = simple_arith_circuit::circuitgen::simple_test_circuit::<TestField>();
 
         let mut p = Prover::<_, TestHash>::new(&mut rng, &ckt, &w, None);
@@ -1276,7 +1302,7 @@ pub mod interactive {
             }),
             seed: [u8;16],
         ) {
-            let mut rng = SwankyRng::from_seed(Block::from(seed));
+            let mut rng = SwankyRng::from_seed(U8x16::from(seed));
             let mut wires = Vec::new();
             let output = ckt.eval(&w, &mut wires)[0];
             let mut p = Prover::<_, TestHash>::new(&mut rng, &ckt, &w, None);
@@ -1299,7 +1325,7 @@ pub mod interactive {
             (ckt, w) in simple_arith_circuit::circuitgen::arbitrary_zero_circuit::<TestField>(20, 50),
             seed: [u8;16],
         ) {
-            let mut rng = SwankyRng::from_seed(Block::from(seed));
+            let mut rng = SwankyRng::from_seed(U8x16::from(seed));
 
             let mut p = Prover::<_, TestHash>::new(&mut rng, &ckt, &w, None);
             let mut v = Verifier::new(&ckt, None);
@@ -1324,7 +1350,7 @@ pub mod interactive {
             }),
             seed: [u8;16],
         ) {
-            let mut rng = SwankyRng::from_seed(Block::from(seed));
+            let mut rng = SwankyRng::from_seed(U8x16::from(seed));
             let mut wires = Vec::new();
             let output = ckt.eval(&w, &mut wires)[0];
             let mut p = Prover::<_, TestHash>::new(&mut rng, &ckt, &w, Some(0..10));
@@ -1348,7 +1374,7 @@ pub mod interactive {
                 .prop_flat_map(|(ckt, w)| (Just(ckt), Just(w))),
             seed: [u8;16],
         ) {
-            let mut rng = SwankyRng::from_seed(Block::from(seed));
+            let mut rng = SwankyRng::from_seed(U8x16::from(seed));
             let mut p = Prover::<TestField, TestHash>::new(&mut rng, &ckt, &w, Some(0..10));
             let mut v = Verifier::new(&ckt, Some(0..10));
 
@@ -1372,7 +1398,30 @@ pub mod interactive {
 //      * Fiat-Shamir comes with additional soundness error. Check that this
 //        leads to acceptable security. If not, we may need to add repetitions.
 pub mod noninteractive {
-    use super::*;
+    use std::ops::Range;
+
+    use digest::Digest as CryptoDigest;
+    use ndarray::{Array1, Array2};
+    #[cfg(test)]
+    use proptest::{collection::vec as pvec, prelude::*, *};
+    use rand::{CryptoRng, SeedableRng};
+
+    use simple_arith_circuit::Circuit;
+    #[cfg(test)]
+    use swanky_field::FiniteRing;
+    use swanky_rng::SwankyRng;
+    #[cfg(test)]
+    use swanky_serialization::CanonicalSerialize;
+    use vectoreyes::U8x16;
+
+    use crate::security_warning::warn_vulnerabilities;
+    #[cfg(test)]
+    use crate::util::{TestField, TestHash, arb_test_field};
+
+    use super::{
+        FieldForLigero, HashOutput, Params, Public, Round0, Round1, Round2, Round3, Round4,
+        expected_proof_size, interactive, verify,
+    };
 
     /// Complete proof message sent from prover to verifier.
     pub struct Proof<Field, H: CryptoDigest> {
@@ -1404,7 +1453,7 @@ pub mod noninteractive {
         hash.update(other_commit);
 
         let digest = hash.finalize();
-        let seed = Block::from(<[u8; 16]>::try_from(&digest[0..16]).unwrap());
+        let seed = U8x16::from(<[u8; 16]>::try_from(&digest[0..16]).unwrap());
 
         (
             Round1::new(
@@ -1450,7 +1499,7 @@ pub mod noninteractive {
             .for_each(|f| hash.update(f.to_bytes()));
 
         let digest = hash.finalize();
-        let seed = Block::from(<[u8; 16]>::try_from(&digest[0..16]).unwrap());
+        let seed = U8x16::from(<[u8; 16]>::try_from(&digest[0..16]).unwrap());
 
         Round3::new(params, &mut SwankyRng::from_seed(seed))
     }
@@ -1463,7 +1512,7 @@ pub mod noninteractive {
 
     impl<Field: FieldForLigero, H: CryptoDigest> Prover<Field, H> {
         /// Create a non-interactive prover from a circuit and witness.
-        pub fn new<R: Rng + CryptoRng>(
+        pub fn new<R: CryptoRng>(
             rng: &mut R,
             circuit: &Circuit<Field>,
             witness: &[Field],
@@ -1623,7 +1672,7 @@ pub mod noninteractive {
 
     #[test]
     fn test_small() {
-        let mut rng = SwankyRng::from_entropy();
+        let mut rng = SwankyRng::from_rng(&mut rand::rng());
         let (ckt, w) = simple_arith_circuit::circuitgen::simple_test_circuit::<TestField>();
 
         let mut p = Prover::<_, TestHash>::new(&mut rng, &ckt, &w, None);
@@ -1643,7 +1692,7 @@ pub mod noninteractive {
             }),
             seed: [u8; 16],
         ) {
-            let mut rng = SwankyRng::from_seed(Block::from(seed));
+            let mut rng = SwankyRng::from_seed(U8x16::from(seed));
             let mut wires = Vec::new();
             let output = ckt.eval(&w, &mut wires)[0];
             let mut p = Prover::<_, TestHash>::new(&mut rng, &ckt, &w, None);
@@ -1661,7 +1710,7 @@ pub mod noninteractive {
             (ckt, w) in simple_arith_circuit::circuitgen::arbitrary_zero_circuit::<TestField>(20, 50),
             seed: [u8; 16],
         ) {
-            let mut rng = SwankyRng::from_seed(Block::from(seed));
+            let mut rng = SwankyRng::from_seed(U8x16::from(seed));
 
             let mut p = Prover::<_, TestHash>::new(&mut rng, &ckt, &w, None);
             let mut v = Verifier::new(&ckt, None);
@@ -1683,7 +1732,7 @@ pub mod noninteractive {
         ) {
             use sha2::Sha256;
 
-            let mut rng = SwankyRng::from_seed(Block::from(seed));
+            let mut rng = SwankyRng::from_seed(U8x16::from(seed));
             let mut wires = Vec::new();
             let output = ckt.eval(&w, &mut wires)[0];
             let mut p = <Prover<_, Sha256>>::new(&mut rng, &ckt, &w, Some(0..10));
@@ -1711,7 +1760,7 @@ pub mod noninteractive {
         ) {
             use sha2::Sha256;
 
-            let mut rng = SwankyRng::from_seed(Block::from(seed));
+            let mut rng = SwankyRng::from_seed(U8x16::from(seed));
             let mut p = Prover::<_,TestHash>::new(&mut rng, &ckt, &w, Some(0..10));
             let mut v = Verifier::new(&ckt, Some(0..10));
 

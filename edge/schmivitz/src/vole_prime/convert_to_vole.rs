@@ -2,7 +2,7 @@
 
 use crate::vole_prime::crypto_primitives::{pPRG, prg_compact_to_fp, prg_expand_to_fp};
 
-use crate::vole::crypto_primitives::{Seed, IV};
+use crate::vole_prime::crypto_primitives::{IV, Seed};
 
 use swanky_field::PrimeFiniteField;
 
@@ -45,7 +45,6 @@ pub type Corrections<Fp> = Vec<Fp>;
 //     (u, v)
 // }
 
-
 pub(crate) fn convert_to_vole<Fp: PrimeFiniteField>(
     seeds: Vec<Seed>,
     iv: IV,
@@ -62,47 +61,47 @@ pub(crate) fn convert_to_vole<Fp: PrimeFiniteField>(
 
     let prg_bit_out_len = ell_hat * Fp_bit_len;
 
-/*     // Expands leaf j into its ell_hat field elements r_j.
-    let expand = |j: usize| -> Vec<Fp> {
-        let prg_out = pPRG::new(seeds[j], iv);
-        prg_compact_to_fp(prg_out.prg_compact(prg_bit_out_len), prg_bit_out_len) // vec of size ell_hat returned
-    };
+    /*     // Expands leaf j into its ell_hat field elements r_j.
+        let expand = |j: usize| -> Vec<Fp> {
+            let prg_out = pPRG::new(seeds[j], iv);
+            prg_compact_to_fp(prg_out.prg_compact(prg_bit_out_len), prg_bit_out_len) // vec of size ell_hat returned
+        };
 
-    // line VOLE.P1::4-5
-    // We need  u = sum_j r_j  and  v = -sum_j j * r_j.
-    // Walking the leaves from last to first, `acc` holds the suffix sum
-    // r_j + r_{j+1} + ... + r_{N-1}. Subtracting `acc` from v once per step j >= 1
-    // subtracts r_j exactly j times in total, so no multiplication is needed.
-    let mut acc: Vec<Fp> = vec![Fp::ZERO; ell_hat];
-    let mut v: Vec<Fp> = vec![Fp::ZERO; ell_hat];
+        // line VOLE.P1::4-5
+        // We need  u = sum_j r_j  and  v = -sum_j j * r_j.
+        // Walking the leaves from last to first, `acc` holds the suffix sum
+        // r_j + r_{j+1} + ... + r_{N-1}. Subtracting `acc` from v once per step j >= 1
+        // subtracts r_j exactly j times in total, so no multiplication is needed.
+        let mut acc: Vec<Fp> = vec![Fp::ZERO; ell_hat];
+        let mut v: Vec<Fp> = vec![Fp::ZERO; ell_hat];
 
-    for j in (1..N_i).rev() {
-        let out = expand(j);
+        for j in (1..N_i).rev() {
+            let out = expand(j);
+            for Fp_elem_idx in 0..ell_hat {
+                acc[Fp_elem_idx] += out[Fp_elem_idx];
+                v[Fp_elem_idx] -= acc[Fp_elem_idx];
+            }
+        }
+
+        // Leaf 0 contributes to u only (its coefficient in v is zero).
+        let out = expand(0);
         for Fp_elem_idx in 0..ell_hat {
             acc[Fp_elem_idx] += out[Fp_elem_idx];
-            v[Fp_elem_idx] -= acc[Fp_elem_idx];
         }
-    }
 
-    // Leaf 0 contributes to u only (its coefficient in v is zero).
-    let out = expand(0);
-    for Fp_elem_idx in 0..ell_hat {
-        acc[Fp_elem_idx] += out[Fp_elem_idx];
-    }
-
-    // `acc` is now the sum over all leaves, which is u.
-    (acc, v)
-} */
+        // `acc` is now the sum over all leaves, which is u.
+        (acc, v)
+    } */
 
     // Two buffers reused for every leaf of this tree.
     let mut bytes: Vec<u8> = Vec::new();
     let mut out: Vec<Fp> = Vec::with_capacity(ell_hat);
- 
+
     // line VOLE.P1::4-5
     // u = sum_j r_j  and  v = -sum_j j * r_j, using suffix sums (no multiplications).
     let mut acc: Vec<Fp> = vec![Fp::ZERO; ell_hat];
     let mut v: Vec<Fp> = vec![Fp::ZERO; ell_hat];
- 
+
     for j in (1..N_i).rev() {
         prg_expand_to_fp(pPRG::new(seeds[j], iv), ell_hat, &mut bytes, &mut out);
         for Fp_elem_idx in 0..ell_hat {
@@ -110,13 +109,13 @@ pub(crate) fn convert_to_vole<Fp: PrimeFiniteField>(
             v[Fp_elem_idx] -= acc[Fp_elem_idx];
         }
     }
- 
+
     // Leaf 0 contributes to u only.
     prg_expand_to_fp(pPRG::new(seeds[0], iv), ell_hat, &mut bytes, &mut out);
     for Fp_elem_idx in 0..ell_hat {
         acc[Fp_elem_idx] += out[Fp_elem_idx];
     }
- 
+
     (acc, v)
 }
 
@@ -125,11 +124,13 @@ mod test {
 
     use std::sync::Once;
 
-use super::convert_to_vole;
+    use super::convert_to_vole;
     use crate::vole_prime::convert_to_vole::Seed;
-    use rand::Rng;
+    use rand::RngExt;
     use swanky_field::{FiniteField, PrimeFiniteField};
-    use swanky_field_ff_primes::{Frs127p, F128p, F256p, F32p, F384p, F400p, F61p, F64p};
+    use swanky_field_ff_primes::{
+        F32p, F61p, F64p, F128p, F400p, Frs127p, Frs256p as F256p, Frs384p as F384p,
+    };
 
     static INIT: Once = Once::new();
     fn init_logger() {
@@ -147,7 +148,7 @@ use super::convert_to_vole;
     {
         // if log-level `RUST_LOG` not already set, then set to info
         init_logger();
-        
+
         for ell_hat in 1..3 {
             for depth in (2..16).step_by(6) {
                 let seed_len = 1 << depth;
@@ -157,13 +158,13 @@ use super::convert_to_vole;
                 let mut seed = [0u8; 16];
                 for _ in 0..seed_len {
                     for seed_idx in 0..16 {
-                        seed[seed_idx] = rand::thread_rng().gen_range(0..(1 << 8) - 1) as u8;
+                        seed[seed_idx] = rand::rng().random_range(0..(1 << 8) - 1) as u8;
                     }
                     seeds.push(seed);
                 }
 
                 for idx in 0..16 {
-                    iv[idx] = rand::thread_rng().gen_range(0..(1 << 8) - 1) as u8;
+                    iv[idx] = rand::rng().random_range(0..(1 << 8) - 1) as u8;
                 }
 
                 let (u, v) = convert_to_vole::<Fp>(seeds, iv, ell_hat, depth);

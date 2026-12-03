@@ -4,25 +4,25 @@
 
 use swanky_field::PrimeFiniteField;
 
-use super::all_but_one_vc::{chall_fp_vec_to_bytes_vec};
-use crate::parameters::MAX_LIMBS_SUPPORTED;
-use crate::vole::all_but_one_vc::h1_on_coms;
-use crate::vole::crypto_primitives::{Com, H1, IV, Prg};
+use super::all_but_one_vc::chall_fp_vec_to_bytes_vec;
 use crate::vole_prime;
-use crate::vole_prime::all_but_one_vc::{get_chall_for_ith_tree};
+use crate::vole_prime::all_but_one_vc::get_chall_for_ith_tree;
+use crate::vole_prime::commitment::Decom;
+use crate::vole_prime::commitment::Keys;
+use crate::vole_prime::commitment::Pdecom;
+use crate::vole_prime::commitment::h1_on_coms;
+use crate::vole_prime::crypto_primitives::{Com, H1, IV};
 use crate::vole_prime::crypto_primitives::{pPRG, prg_compact_to_fp, prg_expand_to_fp};
+use crate::vole_prime::parameters::MAX_LIMBS_SUPPORTED;
 use crate::vole_prime::reed_solomon::reed_solomon_encode;
 use crate::vole_prime::utils::fp_a_gt_fp_b;
 use crate::vole_prime::{
-    all_but_one_vc::{open},
-    commit_reconstruct::{vole_commit, vole_verify, Commit},
+    all_but_one_vc::open,
+    commit_reconstruct::{Commit, vole_commit, vole_verify},
     consistency_check::{compute_Delta_Chall, compute_Hv_Chall, vole_hash},
     convert_to_vole::Corrections,
-    crypto_primitives::{h1},
+    crypto_primitives::h1,
 };
-use crate::vole::all_but_one_vc::Keys;
-use crate::vole::all_but_one_vc::Decom;
-use crate::vole::all_but_one_vc::Pdecom;
 
 use rayon::prelude::*;
 
@@ -172,8 +172,7 @@ pub(crate) fn prover_p3<Fp: PrimeFiniteField + swanky_field_fft::FieldForFFT<2>>
 
     let Fp_bit_len = Fp::ZERO.bit_decomposition().len();
     for i in 0..nc {
-        let ith_tree_delta_as_bytes =
-            get_chall_for_ith_tree(&delta_as_bytes, i, t0, Fp_bit_len);
+        let ith_tree_delta_as_bytes = get_chall_for_ith_tree(&delta_as_bytes, i, t0, Fp_bit_len);
         decom_delta.push(open(&decom[i], ith_tree_delta_as_bytes, d0));
     }
 
@@ -269,21 +268,9 @@ pub(crate) fn verifier<Fp: PrimeFiniteField + swanky_field_fft::FieldForFFT<2>>(
         let seeds;
         let hi;
         if tree_idx < t0 {
-            (hi, seeds) = vole_verify(
-                &decom_delta[tree_idx],
-                &delta,
-                iv,
-                d0,
-                tree_idx,
-            );
+            (hi, seeds) = vole_verify(&decom_delta[tree_idx], &delta, iv, d0, tree_idx);
         } else {
-            (hi, seeds) = vole_verify(
-                &decom_delta[tree_idx],
-                &delta,
-                iv,
-                d1,
-                tree_idx,
-            );
+            (hi, seeds) = vole_verify(&decom_delta[tree_idx], &delta, iv, d1, tree_idx);
         }
 
         all_tree_seeds.push(seeds);
@@ -328,8 +315,8 @@ pub(crate) fn verifier<Fp: PrimeFiniteField + swanky_field_fft::FieldForFFT<2>>(
                 // line VOLE.V::5
                 /* let prg: pPRG = pPRG::new(all_tree_seeds[tree_idx][j], iv);
                 let tmp = prg_compact_to_fp(prg.prg_compact(bit_len), bit_len); */
-                
-                let mut bytes: Vec<u8> = Vec::new();        // before `for j in 0..n0`
+
+                let mut bytes: Vec<u8> = Vec::new(); // before `for j in 0..n0`
                 let mut tmp: Vec<Fp> = Vec::with_capacity(ell_hat);
                 prg_expand_to_fp(
                     pPRG::new(all_tree_seeds[tree_idx][j], iv),
@@ -349,47 +336,47 @@ pub(crate) fn verifier<Fp: PrimeFiniteField + swanky_field_fft::FieldForFFT<2>>(
             jp += Fp::ONE;
         }
 
-    // for tree_idx in 0..nc {
-    //     let mut q_prime: Vec<Fp> = vec![Fp::ZERO; ell_hat];
-    //     let bit_len = ell_hat * Fp::ZERO.bit_decomposition().len();
+        // for tree_idx in 0..nc {
+        //     let mut q_prime: Vec<Fp> = vec![Fp::ZERO; ell_hat];
+        //     let bit_len = ell_hat * Fp::ZERO.bit_decomposition().len();
 
-    //     let mut jp = Fp::ZERO;
-    //     for j in 0..n0 {
-    //         // line VOLE.V::5
-    //         let prg: pPRG = pPRG::new(all_tree_seeds[tree_idx][j], iv);
-    //         let tmp = prg_compact_to_fp(prg.prg_compact(bit_len), bit_len);
-    //         // if j == 0 {
-    //         //     log::trace!("TMP: {:?}, {:?}", tmp, all_tree_seeds[tree_idx][j]);
-    //         // }
-    //         debug_assert_eq!(tmp.len(), ell_hat);
+        //     let mut jp = Fp::ZERO;
+        //     for j in 0..n0 {
+        //         // line VOLE.V::5
+        //         let prg: pPRG = pPRG::new(all_tree_seeds[tree_idx][j], iv);
+        //         let tmp = prg_compact_to_fp(prg.prg_compact(bit_len), bit_len);
+        //         // if j == 0 {
+        //         //     log::trace!("TMP: {:?}, {:?}", tmp, all_tree_seeds[tree_idx][j]);
+        //         // }
+        //         debug_assert_eq!(tmp.len(), ell_hat);
 
-    //         // TODO: Get rid of this branching madness, don't wanna feed side-channel papers
-    //         // let delta_uint: crypto_bigint::Uint<MAX_LIMBS_SUPPORTED> = delta[tree_idx].as_int();
-    //         // let jp_uint: crypto_bigint::Uint<MAX_LIMBS_SUPPORTED> =
-    //         //     Fp::try_from(j as u128).unwrap_or_default().as_int();
-    //         // let n0_uint: crypto_bigint::Uint<MAX_LIMBS_SUPPORTED> =
-    //         //     Fp::try_from(n0 as u128).unwrap_or_default().as_int();
-    //         // if delta_uint != jp_uint {
-    //         //     for ell_hat_idx in 0..ell_hat {
-    //         //         let sum_uint = delta_uint.sub_mod(&jp_uint, &n0_uint);
-    //         //         q_prime[ell_hat_idx] += Fp::try_from_int(sum_uint)
-    //         //             .expect("failed from U512 to Fp")
-    //         //             * tmp[ell_hat_idx];
-    //         //     }
-    //         // }
+        //         // TODO: Get rid of this branching madness, don't wanna feed side-channel papers
+        //         // let delta_uint: crypto_bigint::Uint<MAX_LIMBS_SUPPORTED> = delta[tree_idx].as_int();
+        //         // let jp_uint: crypto_bigint::Uint<MAX_LIMBS_SUPPORTED> =
+        //         //     Fp::try_from(j as u128).unwrap_or_default().as_int();
+        //         // let n0_uint: crypto_bigint::Uint<MAX_LIMBS_SUPPORTED> =
+        //         //     Fp::try_from(n0 as u128).unwrap_or_default().as_int();
+        //         // if delta_uint != jp_uint {
+        //         //     for ell_hat_idx in 0..ell_hat {
+        //         //         let sum_uint = delta_uint.sub_mod(&jp_uint, &n0_uint);
+        //         //         q_prime[ell_hat_idx] += Fp::try_from_int(sum_uint)
+        //         //             .expect("failed from U512 to Fp")
+        //         //             * tmp[ell_hat_idx];
+        //         //     }
+        //         // }
 
-    //         if delta[tree_idx] != jp {
-    //             for ell_hat_idx in 0..ell_hat {
-    //                 if fp_a_gt_fp_b(delta[tree_idx], jp) == true {
-    //                     q_prime[ell_hat_idx] += (delta[tree_idx] - jp) * tmp[ell_hat_idx];
-    //                 } else if fp_a_gt_fp_b(delta[tree_idx], jp) == false {
-    //                     q_prime[ell_hat_idx] +=
-    //                         (delta[tree_idx] * tmp[ell_hat_idx]) - (jp * tmp[ell_hat_idx]);
-    //                 }
-    //             }
-    //         }
-    //         jp += Fp::ONE;
-    //      }
+        //         if delta[tree_idx] != jp {
+        //             for ell_hat_idx in 0..ell_hat {
+        //                 if fp_a_gt_fp_b(delta[tree_idx], jp) == true {
+        //                     q_prime[ell_hat_idx] += (delta[tree_idx] - jp) * tmp[ell_hat_idx];
+        //                 } else if fp_a_gt_fp_b(delta[tree_idx], jp) == false {
+        //                     q_prime[ell_hat_idx] +=
+        //                         (delta[tree_idx] * tmp[ell_hat_idx]) - (jp * tmp[ell_hat_idx]);
+        //                 }
+        //             }
+        //         }
+        //         jp += Fp::ONE;
+        //      }
 
         // line VOLE.V::6-9
         if tree_idx < kc {
@@ -472,9 +459,11 @@ pub(crate) fn verifier<Fp: PrimeFiniteField + swanky_field_fft::FieldForFFT<2>>(
     }
 
     // line VOLE.V::14
-    VoleVerifier { is_verifier: is_verifier, Q: q }
+    VoleVerifier {
+        is_verifier: is_verifier,
+        Q: q,
+    }
 }
-
 
 // line This contains VOLE.V
 #[inline(never)]
@@ -512,13 +501,7 @@ pub(crate) fn verifier_parallel<Fp: PrimeFiniteField + swanky_field_fft::FieldFo
         .into_par_iter()
         .map(|tree_idx| {
             let depth = if tree_idx < t0 { d0 } else { d1 };
-            vole_verify(
-                &decom_delta[tree_idx],
-                &delta,
-                iv,
-                depth,
-                tree_idx,
-            )
+            vole_verify(&decom_delta[tree_idx], &delta, iv, depth, tree_idx)
         })
         .unzip();
 
@@ -578,8 +561,7 @@ pub(crate) fn verifier_parallel<Fp: PrimeFiniteField + swanky_field_fft::FieldFo
             // line VOLE.V::6-9
             if tree_idx >= kc {
                 for ell_hat_idx in 0..ell_hat {
-                    q_prime[ell_hat_idx] +=
-                        delta[tree_idx] * C_in_dim[tree_idx - kc][ell_hat_idx];
+                    q_prime[ell_hat_idx] += delta[tree_idx] * C_in_dim[tree_idx - kc][ell_hat_idx];
                 }
             }
             q_prime
@@ -662,9 +644,11 @@ pub(crate) fn verifier_parallel<Fp: PrimeFiniteField + swanky_field_fft::FieldFo
     }
 
     // line VOLE.V::14
-    VoleVerifier { is_verifier: is_verifier, Q: q }
+    VoleVerifier {
+        is_verifier: is_verifier,
+        Q: q,
+    }
 }
-
 
 // line This contains VOLE.V
 #[inline(never)]
@@ -680,7 +664,6 @@ pub(crate) fn create_vole_verifier<Fp: PrimeFiniteField + swanky_field_fft::Fiel
     nc: usize,
     kc: usize,
 ) -> VoleVerifier<Fp> {
-
     // verifier(proof, iv, ell_hat, tau, n0, d0, d1, t0, nc, kc)
 
     verifier_parallel(proof, iv, ell_hat, tau, n0, d0, d1, t0, nc, kc)
@@ -690,19 +673,18 @@ pub(crate) fn create_vole_verifier<Fp: PrimeFiniteField + swanky_field_fft::Fiel
 mod test {
 
     use std::sync::Once;
-use std::time::Instant;
+    use std::time::Instant;
 
     use swanky_field::{FiniteField, PrimeFiniteField};
-    use swanky_field_ff_primes::{Frs127p, F128p, F256p, F32p, F384p, F400p, F61p, F64p};
-
-    use crate::vole_prime::{
-        self,
-        commit_reconstruct::get_prime_ell_hat_len,
+    use swanky_field_ff_primes::{
+        F32p, F61p, F64p, F128p, F400p, Frs127p, Frs256p as F256p, Frs384p as F384p,
     };
 
-    use crate::parameters::{D0, D1, KC, N0, NC, T0, TAU};
+    use crate::vole_prime::{self, commit_reconstruct::get_prime_ell_hat_len};
 
-    use crate::vole::crypto_primitives::IV;
+    use crate::vole_prime::parameters::{D0, D1, KC, N0, NC, T0, TAU};
+
+    use crate::vole_prime::crypto_primitives::IV;
 
     use super::{create_vole_prover, create_vole_verifier};
 
@@ -720,7 +702,6 @@ use std::time::Instant;
         Fp: FiniteField + PrimeFiniteField + swanky_field_fft::FieldForFFT<2>,
         <Fp as TryFrom<u128>>::Error: std::fmt::Debug,
     {
-
         // if log-level `RUST_LOG` not already set, then set to info
         init_logger();
 

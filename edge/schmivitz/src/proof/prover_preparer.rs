@@ -1,7 +1,21 @@
-use mac_n_cheese_sieve_parser::WireId;
-use swanky_error::{ErrorKind, bail};
+use fancy_traits::{
+    Circuit, Fancy, FancyBinary, FancyConstant, FancyHigherDegree, FancyZeroKnowledge,
+};
+use swanky_channel::Channel;
+use swanky_error::Result;
+use swanky_field::FiniteRing;
 use swanky_field_binary::F2;
-use swanky_sieve_ir_api::{CircuitResult, FieldBackend};
+use swanky_sieve_ir_api::FieldBackend;
+
+/// Values produced by a completed prover preparation.
+pub(crate) struct ProverPreparerParts {
+    /// Extended witness values collected during traversal.
+    pub(crate) witness: Vec<F2>,
+    /// Number of Fiat-Shamir challenges required by the circuit.
+    pub(crate) challenge_count: usize,
+    /// Maximum degree among the circuit's higher-degree constraints.
+    pub(crate) max_higher_degree: usize,
+}
 
 /// A [`ProverPreparer`] allows the prover to prepare for VOLE-in-the-head by evaluating the
 /// circuit in the clear and determining the full extended witness.
@@ -15,9 +29,9 @@ use swanky_sieve_ir_api::{CircuitResult, FieldBackend};
 /// if it visits a circuit where:
 /// - there are gates other than `private-input`, `add`, `addc`, or `mul`
 /// - there is more than one type ID used for any gate
-/// - any private input to the circuit is not in $`F2`$
+/// - any private input to the circuit is not in [`F2`]
 #[derive(Debug)]
-pub(crate) struct ProverPreparer<'a> {
+pub struct ProverPreparer<'a> {
     /// Private circuit inputs.
     private_input: &'a [F2],
 
@@ -29,42 +43,64 @@ pub(crate) struct ProverPreparer<'a> {
 
     /// Number of polynomials that will need challenges.
     challenge_count: usize,
+
+    /// Maximum degree among the higher-degree constraint polynomials.
+    max_higher_degree: usize,
 }
 
 impl<'a> ProverPreparer<'a> {
-    pub(crate) fn new(private_input: &'a [F2], max_wire_id: WireId) -> swanky_error::Result<Self> {
+    /// Create a new [`ProverPreparer`] using the provided private input and an
+    /// optional witness size.
+    pub(crate) fn new(
+        private_input: &'a [F2],
+        witness_size: Option<usize>,
+    ) -> swanky_error::Result<Self> {
         Ok(Self {
             private_input,
             priv_input_pos: 0,
-            witness: Vec::with_capacity(max_wire_id as usize),
+            witness: Vec::with_capacity(witness_size.unwrap_or(0)),
             challenge_count: 0,
+            max_higher_degree: 0,
         })
     }
 
+    /// Get the maximum degree among the higher-degree constraint polynomials seen during
+    /// traversal (0 if there were none).
     #[cfg(test)]
-    pub(crate) fn count(&self) -> usize {
-        self.witness.len()
+    pub(crate) fn max_higher_degree(&self) -> usize {
+        self.max_higher_degree
     }
 
-    /// Get the witness and number of challenges required.
-    ///
-    /// These values will be empty if the circuit has not yet been traversed.
-    pub(crate) fn into_parts(self) -> (Vec<F2>, usize) {
-        (self.witness, self.challenge_count)
+    /// Run `circuit` and return the prepared witness and circuit statistics.
+    pub(crate) fn execute<C: Circuit<Self, Input = ()>>(
+        mut self,
+        circuit: &C,
+    ) -> Result<ProverPreparerParts> {
+        Channel::with(std::io::empty(), |channel| {
+            circuit.execute(&mut self, (), channel)
+        })?;
+        Ok(ProverPreparerParts {
+            witness: self.witness,
+            challenge_count: self.challenge_count,
+            max_higher_degree: self.max_higher_degree,
+        })
     }
 }
 
-// TODO: Generalize this for large primes.
+/// Wrapper around the [`F2`] type to make it compatible with [`Fancy::Item`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Wire(F2);
+
+// TODO: Remove! This API has been replaced with the `fancy-traits::Circuit`
+// API. We're keeping this around for now for backwards compatibility.
 impl<'a> FieldBackend<F2> for ProverPreparer<'a> {
     type Wire = F2;
 
-    fn input_public(&mut self) -> CircuitResult<Self::Wire> {
-        bail!(
-            ErrorKind::OtherError,
-            "Invalid input: VOLE-in-the-head does not support gate public inputs"
-        );
+    fn input_public(&mut self) -> Result<Self::Wire> {
+        unimplemented!("VOLE-in-the-head does not support `input_public`")
     }
-    fn input_private(&mut self) -> CircuitResult<Self::Wire> {
+
+    fn input_private(&mut self) -> Result<Self::Wire> {
         let f2 = self.private_input[self.priv_input_pos as usize];
         self.priv_input_pos += 1;
 
@@ -73,53 +109,149 @@ impl<'a> FieldBackend<F2> for ProverPreparer<'a> {
 
         Ok(f2)
     }
-    fn add(&mut self, left: &Self::Wire, right: &Self::Wire) -> CircuitResult<Self::Wire> {
+
+    fn add(&mut self, left: &Self::Wire, right: &Self::Wire) -> Result<Self::Wire> {
         let sum = left + right;
 
         Ok(sum)
     }
-    fn addc(&mut self, left: &Self::Wire, right: F2) -> CircuitResult<Self::Wire> {
+
+    fn addc(&mut self, left: &Self::Wire, right: F2) -> Result<Self::Wire> {
         let sum = left + right;
 
         Ok(sum)
     }
-    fn mul(&mut self, left: &Self::Wire, right: &Self::Wire) -> CircuitResult<Self::Wire> {
+
+    fn mul(&mut self, left: &Self::Wire, right: &Self::Wire) -> Result<Self::Wire> {
         self.challenge_count += 1;
 
         let product = left * right;
-
-        // Save product to the witness.
         self.witness.push(product);
         Ok(product)
     }
-    fn mulc(&mut self, _: &Self::Wire, _: F2) -> CircuitResult<Self::Wire> {
-        bail!(
-            ErrorKind::OtherError,
-            "Invalid input: VOLE-in-the-head does not support gate mulc"
-        );
+
+    fn mulc(&mut self, _: &Self::Wire, _: F2) -> Result<Self::Wire> {
+        unimplemented!("VOLE-in-the-head does not support `mulc`")
     }
-    fn assert_zero(&mut self, _: &Self::Wire) -> CircuitResult<()> {
+
+    fn assert_zero(&mut self, _: &Self::Wire) -> Result<()> {
         self.challenge_count += 1;
+        Ok(())
+    }
+}
+
+impl<'a> Fancy for ProverPreparer<'a> {
+    type Item = Wire;
+}
+
+impl<'a> FancyConstant<F2> for ProverPreparer<'a> {
+    fn constant(&mut self, constant: F2) -> Self::Item {
+        Wire(constant)
+    }
+}
+
+impl<'a> FancyBinary for ProverPreparer<'a> {
+    fn xor(&mut self, x: &Self::Item, y: &Self::Item) -> Self::Item {
+        Wire(x.0 + y.0)
+    }
+
+    fn and(&mut self, x: &Self::Item, y: &Self::Item, _: &mut Channel) -> Result<Self::Item> {
+        self.challenge_count += 1;
+
+        let z = x.0 * y.0;
+
+        // Save product to the witness.
+        self.witness.push(z);
+
+        Ok(Wire(z))
+    }
+
+    fn negate(&mut self, x: &Self::Item) -> Self::Item {
+        Wire(x.0 + F2::ONE)
+    }
+}
+
+impl<'a> FancyZeroKnowledge<F2> for ProverPreparer<'a> {
+    fn witness(&mut self, _: &mut Channel) -> Result<Self::Item> {
+        let f2 = self.private_input[self.priv_input_pos as usize];
+        self.priv_input_pos += 1;
+
+        // TODO: Can we push all of the input witnesses up front?
+        self.witness.push(f2);
+        Ok(Wire(f2))
+    }
+
+    fn assert_zero(&mut self, _: &Self::Item, _: &mut Channel) -> Result<()> {
+        self.challenge_count += 1;
+        Ok(())
+    }
+}
+
+impl FancyHigherDegree<F2> for ProverPreparer<'_> {
+    /// The degree of the commitment polynomial that the
+    /// [`ProverTraverser`](crate::proof::prover_traverser::ProverTraverser) will build for the
+    /// wire.
+    ///
+    /// The degree rules mirror [`crate::higher_degree_commitment::CommitmentPolynomialProver`]: input
+    /// wires have degree 1, addition aligns to the larger degree, and multiplication sums the
+    /// degrees.
+    type HigherDegreeWire = usize;
+
+    fn to_higher_degree_wire(&self, _: Self::Item) -> Self::HigherDegreeWire {
+        1
+    }
+
+    fn h_add(
+        &self,
+        lhs: &Self::HigherDegreeWire,
+        rhs: &Self::HigherDegreeWire,
+    ) -> Self::HigherDegreeWire {
+        *lhs.max(rhs)
+    }
+
+    fn h_addc(&self, lhs: &Self::HigherDegreeWire, _: F2) -> Self::HigherDegreeWire {
+        *lhs
+    }
+
+    fn h_mul(
+        &self,
+        lhs: &Self::HigherDegreeWire,
+        rhs: &Self::HigherDegreeWire,
+    ) -> Self::HigherDegreeWire {
+        lhs + rhs
+    }
+
+    fn h_mulc(&self, lhs: &Self::HigherDegreeWire, _: F2) -> Self::HigherDegreeWire {
+        *lhs
+    }
+
+    fn h_assert_zero(&mut self, wire: Self::HigherDegreeWire) -> Result<()> {
+        let degree = wire;
+        self.challenge_count += 1;
+        self.max_higher_degree = self.max_higher_degree.max(degree);
         Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use rand::thread_rng;
+    use super::Wire;
+    use crate::circuit::CircuitIngestor;
+    use crate::proof::tests::{add_degree_four_constraint, add_degree_two_constraint};
+    use crate::proof::{
+        Circuit,
+        prover_preparer::{ProverPreparer, ProverPreparerParts},
+    };
+    use fancy_traits::FancyHigherDegree;
+    use rand::rng;
     use std::io::Cursor;
-
-    use mac_n_cheese_sieve_parser::text_parser::RelationReader;
     use swanky_field::FiniteRing;
     use swanky_field_binary::F2;
-    use swanky_sieve_ir_api::CircuitExecuter;
-
-    use crate::circuit::CircuitIngestor;
-    use crate::proof::{Circuit, prover_preparer::ProverPreparer};
+    use swanky_sieve_ir_parser::text_parser::RelationReader;
 
     /// Take a string description of a circuit and parse it.
     fn load_circuit(circuit: &str) -> swanky_error::Result<Circuit> {
-        let rng = &mut thread_rng();
+        let rng = &mut rng();
         // Generate a private input vector with 100 random inputs
         let random_private_inputs: Vec<F2> = (0..100).map(|_| F2::random(rng)).collect();
 
@@ -132,14 +264,10 @@ mod tests {
         Ok(circuit_loaded)
     }
 
-    fn prepare_circuit<'a>(
-        circuit_loaded: &'a Circuit,
-    ) -> swanky_error::Result<ProverPreparer<'a>> {
+    fn prepare_circuit(circuit_loaded: &Circuit) -> swanky_error::Result<ProverPreparerParts> {
         let (circuit, private_input, max_wire_id) = circuit_loaded.to_interpreter();
 
-        let mut counter: ProverPreparer = ProverPreparer::new(private_input, max_wire_id)?;
-        circuit.execute(&mut counter)?;
-        Ok(counter)
+        ProverPreparer::new(private_input, Some(max_wire_id as usize))?.execute(&circuit)
     }
 
     #[test]
@@ -154,7 +282,7 @@ mod tests {
             @end ";
         let circuit = load_circuit(private_input_only)?;
         let counter = prepare_circuit(&circuit)?;
-        debug_assert_eq!(counter.count(), 3);
+        assert_eq!(counter.witness.len(), 3);
 
         let private_input_range = "version 2.0.0;
             circuit;
@@ -164,7 +292,7 @@ mod tests {
             @end";
         let circuit = load_circuit(private_input_range)?;
         let counter = prepare_circuit(&circuit)?;
-        debug_assert_eq!(counter.count(), 4);
+        assert_eq!(counter.witness.len(), 4);
         Ok(())
     }
 
@@ -179,7 +307,7 @@ mod tests {
             @end ";
         let circuit = load_circuit(one_mul)?;
         let counter = prepare_circuit(&circuit)?;
-        debug_assert_eq!(counter.count(), 2);
+        assert_eq!(counter.witness.len(), 2);
 
         let many_mul = "version 2.0.0;
             circuit;
@@ -195,7 +323,7 @@ mod tests {
             @end ";
         let circuit = load_circuit(many_mul)?;
         let counter = prepare_circuit(&circuit)?;
-        debug_assert_eq!(counter.count(), 7);
+        assert_eq!(counter.witness.len(), 7);
         Ok(())
     }
 
@@ -213,7 +341,7 @@ mod tests {
             @end ";
         let circuit = load_circuit(one_mul)?;
         let counter = prepare_circuit(&circuit)?;
-        debug_assert_eq!(counter.count(), 2);
+        assert_eq!(counter.witness.len(), 2);
 
         let many_mul = "version 2.0.0;
             circuit;
@@ -230,7 +358,49 @@ mod tests {
             @end ";
         let circuit = load_circuit(many_mul)?;
         let counter = prepare_circuit(&circuit)?;
-        debug_assert_eq!(counter.count(), 7);
+        assert_eq!(counter.witness.len(), 7);
+        Ok(())
+    }
+
+    #[test]
+    fn higher_degree_operations_compute_correct_degrees() {
+        let private_input = Vec::new();
+        let preparer = ProverPreparer::new(&private_input, None).unwrap();
+        let x = 3;
+        let y = 2;
+
+        // Addition aligns to the larger degree, multiplication sums the degrees, and constant
+        // operations leave the degree unchanged.
+        assert_eq!(preparer.h_add(&x, &y), 3);
+        assert_eq!(preparer.h_mul(&x, &y), 5);
+        assert_eq!(preparer.h_addc(&y, F2::ONE), 2);
+        assert_eq!(preparer.h_mulc(&y, F2::ZERO), 2);
+    }
+
+    #[test]
+    fn higher_degree_constraints_track_max_degree() -> swanky_error::Result<()> {
+        let private_input = Vec::new();
+        let mut preparer = ProverPreparer::new(&private_input, None)?;
+
+        assert_eq!(preparer.max_higher_degree(), 0);
+
+        add_degree_four_constraint(
+            &mut preparer,
+            [F2::ONE, F2::ONE, F2::ZERO, F2::ONE].map(Wire),
+        )?;
+        assert_eq!(preparer.max_higher_degree(), 4);
+
+        // A lower-degree constraint does not lower the maximum.
+        add_degree_two_constraint(
+            &mut preparer,
+            [F2::ONE, F2::ONE, F2::ZERO, F2::ONE].map(Wire),
+        )?;
+        assert_eq!(preparer.max_higher_degree(), 4);
+
+        assert!(preparer.witness.is_empty());
+        assert_eq!(preparer.challenge_count, 2);
+        assert_eq!(preparer.max_higher_degree, 4);
+
         Ok(())
     }
 
@@ -245,13 +415,9 @@ mod tests {
               $2 <- @mul(0: $0, $1);
             @end ";
 
-        // This evaluates on a random input; over time we'll check them all
         let circuit = load_circuit(one_mul)?;
         let counter = prepare_circuit(&circuit)?;
-        debug_assert_eq!(
-            counter.witness.first().unwrap() * counter.witness.get(1).unwrap(),
-            *counter.witness.get(2).unwrap()
-        );
+        assert_eq!(counter.witness[0] * counter.witness[1], counter.witness[2]);
 
         Ok(())
     }

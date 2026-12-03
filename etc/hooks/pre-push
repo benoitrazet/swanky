@@ -1,11 +1,18 @@
-#!/bin/bash
+#!/usr/bin/env bash
+
+set -e
+
+HERE=$(cd $(dirname $0); pwd)
+ROOT=${HERE}/../..
 
 CORE_CRATES=(
     # BEGIN CORE CRATES
     swanky-adversary
     swanky-channel
+    swanky-channel-tracking
     swanky-error
     swanky-party
+    swanky-rng
     swanky-serialization
     vectoreyes
     # END CORE CRATES

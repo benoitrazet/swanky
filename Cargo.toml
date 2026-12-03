@@ -3,26 +3,27 @@ resolver = "2"
 members = [
   "core/adversary",
   "core/channel",
+  "core/channel-tracking",
   "core/error",
   "core/party",
+  "core/rng",
   "core/serialization",
   "core/vectoreyes",
   "edge/authenticated-bits",
   "edge/authenticated-garbling",
   "edge/bit-matrix-transpose",
-  "edge/block",
-  "edge/bristol-fashion",
-  "edge/bytearray-utils",
-  "edge/channel-legacy",
   "edge/cointoss",
   "edge/cr-hash",
-  "edge/deprecated-bitwise-utils",
   "edge/diet-mac-and-cheese",
   "edge/diet-mac-and-cheese/web-mac-and-cheese/wasm",
   "edge/diet-mac-and-cheese/web-mac-and-cheese/websocket",
   "edge/f-eq",
   "edge/f-rand",
+  "edge/fancy-analyzer",
+  "edge/fancy-circuits",
   "edge/fancy-garbling",
+  "edge/fancy-plaintext",
+  "edge/fancy-traits",
   "edge/field",
   "edge/field-binary",
   "edge/field-f61p",
@@ -30,35 +31,26 @@ members = [
   "edge/field-fft",
   "edge/field-test",
   "edge/flatbuffer-build",
-  "edge/garbled-nn",
   "edge/humidor",
   "edge/inferno",
-  "edge/keyed_arena",
-  "edge/mac-n-cheese/compiler",
-  "edge/mac-n-cheese/event-log",
-  "edge/mac-n-cheese/inspector",
-  "edge/mac-n-cheese/ir",
-  "edge/mac-n-cheese/runner",
-  "edge/mac-n-cheese/sieve-parser",
-  "edge/mac-n-cheese/vole",
-  "edge/mac-n-cheese/wire-map",
+  "edge/keyed-arena",
   "edge/malicious-hooks",
-  "edge/ocelot-error",
   "edge/oprf-kkrt",
   "edge/oprf-kmprt",
   "edge/oprf-traits",
-  "edge/ot-alsz-kos",
   "edge/ot-chou-orlandi",
   "edge/ot-dummy",
-  "edge/ot-noar-pinkas",
+  "edge/ot-iknp",
+  "edge/ot-kos",
+  "edge/ot-naor-pinkas",
   "edge/ot-test",
   "edge/ot-traits",
   "edge/polynomial",
   "edge/popsicle",
-  "edge/rng",
   "edge/schmivitz",
   "edge/sieve-ir-api",
   "edge/sieve-ir-codegen",
+  "edge/sieve-ir-parser",
   "edge/simple-arith-circuit",
   "edge/svole-wykw",
   "edge/twopac",
@@ -76,38 +68,26 @@ version = "0.6.0"
 assertions_on_constants = "allow"
 derived_hash_with_manual_eq = "allow"
 type_complexity = "allow"
+wildcard_imports = "deny"
 
 [workspace.dependencies]
 # Don't remove, or modify, the below "# BEGIN OUR CRATES" line. It's used by ./swanky new-crate
 # BEGIN OUR CRATES
-bristol-fashion = { path = "edge/bristol-fashion" }
 diet-mac-and-cheese = { path = "edge/diet-mac-and-cheese" }
+fancy-analyzer = { path = "edge/fancy-analyzer" }
+fancy-circuits = { path = "edge/fancy-circuits" }
 fancy-garbling = { path = "edge/fancy-garbling" }
-humidor = { path = "edge/humidor" }
+fancy-plaintext = { path = "edge/fancy-plaintext" }
+fancy-traits = { path = "edge/fancy-traits" }
 inferno = { path = "edge/inferno" }
-keyed_arena = { path = "edge/keyed_arena" }
-mac-n-cheese-compiler = { path = "edge/mac-n-cheese/compiler" }
-mac-n-cheese-event-log = { path = "edge/mac-n-cheese/event-log" }
-mac-n-cheese-inspector = { path = "edge/mac-n-cheese/inspector" }
-mac-n-cheese-ir = { path = "edge/mac-n-cheese/ir" }
-mac-n-cheese-runner = { path = "edge/mac-n-cheese/runner" }
-mac-n-cheese-sieve-parser = { path = "edge/mac-n-cheese/sieve-parser" }
-mac-n-cheese-vole = { path = "edge/mac-n-cheese/vole" }
-mac-n-cheese-wire-map = { path = "edge/mac-n-cheese/wire-map" }
-popsicle = { path = "edge/popsicle" }
-schmivitz = { path = "edge/schmivitz" }
 simple-arith-circuit = { path = "edge/simple-arith-circuit" }
 swanky-adversary = { path = "core/adversary" }
 swanky-authenticated-bits = { path = "edge/authenticated-bits" }
-swanky-authenticated-garbling = { path = "edge/authenticated-garbling" }
 swanky-bit-matrix-transpose = { path = "edge/bit-matrix-transpose" }
-swanky-block = { path = "edge/block" }
-swanky-bytearray-utils = { path = "edge/bytearray-utils" }
 swanky-channel = { path = "core/channel" }
-swanky-channel-legacy = { path = "edge/channel-legacy" }
+swanky-channel-tracking = { path = "core/channel-tracking" }
 swanky-cointoss = { path = "edge/cointoss" }
 swanky-cr-hash = { path = "edge/cr-hash" }
-swanky-deprecated-bitwise-utils = { path = "edge/deprecated-bitwise-utils" }
 swanky-error = { path = "core/error" }
 swanky-f-eq = { path = "edge/f-eq" }
 swanky-f-rand = { path = "edge/f-rand" }
@@ -119,140 +99,102 @@ swanky-field-fft = { path = "edge/field-fft" }
 swanky-field-test = { path = "edge/field-test" }
 swanky-flatbuffer-build = { path = "edge/flatbuffer-build" }
 swanky-malicious-hooks = { path = "edge/malicious-hooks" }
-swanky-garbled-nn = { path = "edge/garbled-nn" }
-swanky-ocelot-error = { path = "edge/ocelot-error" }
 swanky-oprf-kkrt = { path = "edge/oprf-kkrt" }
 swanky-oprf-kmprt = { path = "edge/oprf-kmprt" }
 swanky-oprf-traits = { path = "edge/oprf-traits" }
-swanky-ot-alsz-kos = { path = "edge/ot-alsz-kos" }
 swanky-ot-chou-orlandi = { path = "edge/ot-chou-orlandi" }
-swanky-ot-dummy = { path = "edge/ot-dummy" }
-swanky-ot-noar-pinkas = { path = "edge/ot-noar-pinkas" }
+swanky-ot-iknp = { path = "edge/ot-iknp" }
+swanky-ot-kos = { path = "edge/ot-kos" }
 swanky-ot-test = { path = "edge/ot-test" }
 swanky-ot-traits = { path = "edge/ot-traits" }
 swanky-party = { path = "core/party" }
 swanky-polynomial = { path = "edge/polynomial" }
-swanky-rng = { path = "edge/rng" }
+swanky-rng = { path = "core/rng" }
 swanky-serialization = { path = "core/serialization" }
 swanky-sieve-ir-api = { path = "edge/sieve-ir-api" }
 swanky-sieve-ir-codegen = { path = "edge/sieve-ir-codegen" }
+swanky-sieve-ir-parser = { path = "edge/sieve-ir-parser" }
 swanky-svole-wykw = { path = "edge/svole-wykw" }
 swanky-twopac = { path = "edge/twopac" }
 vectoreyes = { path = "core/vectoreyes" }
-web-mac-n-cheese-wasm = { path = "edge/diet-mac-and-cheese/web-mac-and-cheese/wasm" }
-web-mac-n-cheese-websocket = { path = "edge/diet-mac-and-cheese/web-mac-and-cheese/websocket" }
-zkv = { path = "edge/zkv" }
 # END OUR CRATES
 # Don't remove, or modify, the above "# END OUR CRATES" line. It's used by ./swanky new-crate
 
 # Patched Dependencies
-ff = { git = "https://github.com/GaloisInc/ff", rev = "c29da06f50c67fe9e7361c26f61ac831915244f8" }
-ff_codegen = { git = "https://github.com/GaloisInc/ff", rev = "c29da06f50c67fe9e7361c26f61ac831915244f8" }
+ff = { git = "https://github.com/GaloisInc/ff", rev = "91d0746bdfd3b5a3ca2bfca71271e47d5f1e25de" }
+ff_codegen = { git = "https://github.com/GaloisInc/ff", rev = "91d0746bdfd3b5a3ca2bfca71271e47d5f1e25de" }
 
 # External Dependencies
-aes = "=0.8.4" # See issue #375
-aes-gcm = "0.10.3"
-arc-swap = "1.9.1"
-arrayvec = "0.7.6"
+aes = "0.9.4"
 bincode = "=1.3.3" # See https://sr.ht/~stygianentity/bincode/
-bitpacking = "0.9.3"
-bitvec = { version = "1.0.1", features = ["alloc"] }
 # We disable avx512 since we typically run on skylake.
-blake3 = { version = "1.8.5", features = ["no_avx512"] }
-bufstream = "0.1.4"
+blake3 = { version = "1.8.7", features = ["no_avx512"] }
 bumpalo = "3.20.3"
-bumpalo-herd = "0.1.2"
-bytemuck = { version = "1.25.0", features = [
+bytemuck = { version = "1.25.2", features = [
   "derive",
   "min_const_generics",
   "extern_crate_alloc",
   "aarch64_simd",
 ] }
-bytes = "1.11.1"
-cc = "1.2.62"
-ciborium = "0.2.2"
-clap = { version = "4.6.1", features = ["derive"] }
+cc = "1.11.1"
+clap = { version = "4.6.7", features = ["derive"] }
 console_error_panic_hook = "0.1.7"
-console_log = { version = "1.0", features = ["color"] }
+console_log = { version = "1.1", features = ["color"] }
 criterion = "0.8.2"
-crossbeam = "0.8.4"
-crossbeam-queue = "0.3.12"
-crypto-bigint = { version = "0.7.3", features = ["hybrid-array", "subtle"] }
-curve25519-dalek = { version = "4.1.3", features = ["rand_core"] }
-dhat = "0.3.3"
+crossbeam-queue = "0.3.14"
+crypto-bigint = { version = "0.7.11", features = ["hybrid-array", "subtle"] }
+curve25519-dalek = { version = "5.0.0", features = ["rand_core", "serde"] }
 digest = "0.11.3"
-env_logger = "0.11.10"
+env_logger = "0.11.11"
 flatbuffers = "25.12.19" # Keep this version in sync with edge/flatbuffer-build/src/flatc-ver.txt
 flume = "0.12.0"
-generic-array = { version = "1.4.1", features = ["serde"] }
-hex = "0.4.3"
-io-uring = "0.7.12"
-itertools = "0.14.0"
+hybrid-array = { version = "0.4.15", features = ["alloc", "serde"] }
+itertools = "0.15.0"
 jemallocator = "0.5.4"
-libc = "0.2.186"
-log = "0.4.30"
-lz4 = "1.28.1"
-memchr = "2.8.1"
-memmap2 = "0.9.10"
+log = "0.4.35"
+memchr = "2.8.3"
 merkle-cbt = "0.3.2"
 merlin = "3.0.0"
-mimalloc = { version = "0.1.52", default-features = false }
-moka = { version = "0.12.15", features = ["sync"] }
-ndarray = "=0.15.6" # See issue #123
+ndarray = "0.17.2"
 # Rather than enabling nix features on a per-crate basis (which could lead to issues where
 # compiling the whole workspace might succeed, but compiling an individual crate might fail),
 # we just enable all the features we need at the workspace root.
-nix = { version = "0.31.3", features = ["sched"] }
-num-bigint = "0.4.6"
-num-traits = "0.2.19"
+num-bigint = "0.5.1"
 num_cpus = "1.17.0"
-parking_lot = "0.12.5"
+num-traits = "0.2.19"
+parking_lot = "0.13.0"
 pretty_env_logger = "0.5"
-prettyplease = "0.2.37"
-proc-macro2 = "1.0.106"
-rand = "=0.8.5" # See issue #345
-rand_chacha = "=0.3.1" # See issue #345
-rand_core = "=0.6.4" # See issue #345
-proptest = "1.11.0"
-quick-xml = "0.40.1"
-quote = "1.0.45"
+prettyplease = "0.3.0"
+proc-macro2 = "1.0.107"
+proptest = "1.12.0"
+quick-xml = "0.42.0"
+quote = "1.0.47"
+rand = "0.10.3"
+rand_chacha = "0.10.0"
+rand_core = "0.10.1"
 rayon = "1.12.0"
-regex = "1.12.3"
-ring = "0.17.14"
-rpmalloc = "0.2.2"
-rustc-hash = "2.1.2"
-rustls = { version = "0.23.40", default-features = false, features = [
+rustc-hash = "2.1.3"
+rustls = { version = "0.23.46", default-features = false, features = [
   "std",
   "ring",
 ] }
 rustls-pemfile = "2.2.0"
-serde = "1.0.228"
-serde_json = "1.0.150"
-sha2 = "0.11.0"
+serde = "1.0.229"
+serde_json = "1.0.154"
+sha2 = "0.11.1"
 sha3 = "0.12.0"
 shake = "0.1.0"
-smallvec = { version = "1.15.1", features = [
-  "const_generics",
-  "union",
-  "const_new",
-] }
-snafu = "0.9.0"
-snmalloc-rs = { version = "0.7.4", default-features = false, features = [
-  "build_cc",
-  "usecxx17",
-] }
-sprs = "=0.11.0" # See issue #123
+sprs = "0.11.6"
 subtle = { version = "2.6.1", features = [
   "core_hint_black_box",
   "const-generics",
 ] }
-syn = { version = "2.0.117", features = ["full"] }
+syn = { version = "3.0.10", features = ["full"] }
 tempfile = "3.27.0"
-toml = "1.1.2"
-tungstenite = { version = "0.29.0", features = ["rustls"] }
-twox-hash = "2.1.2"
-wasm-bindgen = "0.2.122"
-zstd = "0.13.3"
+toml = "1.2.1"
+tungstenite = { version = "0.30.0", features = ["rustls"] }
+wasm-bindgen = "0.2.130"
+zstd = "0.14.4"
 
 [profile.release]
 opt-level = 3

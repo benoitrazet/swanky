@@ -7,11 +7,11 @@
         "owner": "NixOS",
         "repo": "nixpkgs"
       },
-      "branch": "nixos-25.05",
+      "branch": "nixos-26.05",
       "submodules": false,
-      "revision": "ac62194c3917d5f474c1a844b6fd6da2db95077d",
-      "url": "https://github.com/NixOS/nixpkgs/archive/ac62194c3917d5f474c1a844b6fd6da2db95077d.tar.gz",
-      "hash": "0v6bd1xk8a2aal83karlvc853x44dg1n4nk08jg3dajqyy0s98np"
+      "revision": "ac588ef1c914865dad517b337ea0eb9694a4021c",
+      "url": "https://github.com/NixOS/nixpkgs/archive/ac588ef1c914865dad517b337ea0eb9694a4021c.tar.gz",
+      "hash": "sha256-XuAV2cUwaod3Bt4XFVqiXz3v1w2ex16W6Sv4S7EWres="
     },
     "rust-overlay": {
       "type": "Git",
@@ -22,10 +22,10 @@
       },
       "branch": "master",
       "submodules": false,
-      "revision": "e93ad0df1073b2c969a8f0c1f10b84e870469d40",
-      "url": "https://github.com/oxalica/rust-overlay/archive/e93ad0df1073b2c969a8f0c1f10b84e870469d40.tar.gz",
-      "hash": "1v7n9164g94msrj2y2v933sc55v2igv5sk3d9mnhg40dznzqd1g1"
+      "revision": "8bbfc858c7b85f5e6ed6d6cc201ffcee1bb08a9b",
+      "url": "https://github.com/oxalica/rust-overlay/archive/8bbfc858c7b85f5e6ed6d6cc201ffcee1bb08a9b.tar.gz",
+      "hash": "sha256-NmwbbRaUf/AoY+NoJimXOdjlbkwl6+aDbe8nodaaZzY="
     }
   },
-  "version": 5
+  "version": 7
 }

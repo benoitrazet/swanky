@@ -3,24 +3,27 @@
  *
  * This module provides a `Circuit` data-structure with functionalities to parse from SIEVE-IR.
  * The evaluation of a circuit requires a memory that is implemented with `CircuitMemory`.
-*/
-use crate::parameters::FIELD_SIZE;
+ */
+use crate::parameters::FieldSize;
 use diet_mac_and_cheese::fields::SieveIrDeserialize;
-use mac_n_cheese_sieve_parser::{
-    ConversionSemantics, FunctionBodyVisitor, Identifier, Number, RelationVisitor, Type, TypeId,
-    TypedWireRange, ValueStreamKind, ValueStreamReader as ValueStreamReaderT, WireId, WireRange,
-    text_parser::RelationReader, text_parser::ValueStreamReader,
-};
+use fancy_traits::{Circuit as FancyCircuit, FancyBinary, FancyConstant, FancyZeroKnowledge};
+use hybrid_array::typenum::Unsigned;
 use std::{
     cmp::max,
     fs::File,
     io::{Cursor, Read, Seek, Write},
     path::Path,
 };
-use swanky_error::{ErrorKind, bail, swanky_error};
+use swanky_channel::Channel;
+use swanky_error::{ErrorKind, Result, bail, swanky_error};
 use swanky_field::PrimeFiniteField;
 use swanky_field_binary::F2;
-use swanky_sieve_ir_api::{CircuitExecuter, CircuitResult, FieldBackend};
+use swanky_sieve_ir_api::{CircuitExecuter, FieldBackend};
+use swanky_sieve_ir_parser::{
+    ConversionSemantics, FunctionBodyVisitor, Identifier, Number, RelationVisitor, Type, TypeId,
+    TypedWireRange, ValueStreamKind, ValueStreamReader as ValueStreamReaderT, WireId, WireRange,
+    text_parser::RelationReader, text_parser::ValueStreamReader,
+};
 use tempfile::tempdir;
 
 /// Gates
@@ -272,8 +275,8 @@ impl RelationVisitor for CircuitIngestor {
     fn define_function<BodyCb>(
         &mut self,
         _name: Identifier,
-        _outputs: &[mac_n_cheese_sieve_parser::TypedCount],
-        _inputs: &[mac_n_cheese_sieve_parser::TypedCount],
+        _outputs: &[swanky_sieve_ir_parser::TypedCount],
+        _inputs: &[swanky_sieve_ir_parser::TypedCount],
         _body: BodyCb,
     ) -> swanky_error::Result<()>
     where
@@ -288,9 +291,9 @@ impl RelationVisitor for CircuitIngestor {
     fn define_plugin_function(
         &mut self,
         _name: Identifier,
-        _outputs: &[mac_n_cheese_sieve_parser::TypedCount],
-        _inputs: &[mac_n_cheese_sieve_parser::TypedCount],
-        _body: mac_n_cheese_sieve_parser::PluginBinding,
+        _outputs: &[swanky_sieve_ir_parser::TypedCount],
+        _inputs: &[swanky_sieve_ir_parser::TypedCount],
+        _body: swanky_sieve_ir_parser::PluginBinding,
     ) -> swanky_error::Result<()> {
         bail!(
             ErrorKind::UnsupportedError,
@@ -327,16 +330,16 @@ pub struct CircuitInterpreter<'a> {
     max_wire_id: u64,
 }
 
-// TODO: Generalize field.
+// TODO: Remove! This API has been replaced with the `fancy-traits::Circuit`
+// API. We're keeping this around for now for backwards compatibility.
 impl<'a> CircuitExecuter<F2> for CircuitInterpreter<'a> {
-    fn execute<B: FieldBackend<F2>>(&self, backend: &mut B) -> CircuitResult<()> {
+    fn execute<B: FieldBackend<F2>>(&self, backend: &mut B) -> Result<()> {
         let mut memory = CircuitMemory::<B::Wire>::new(self.max_wire_id);
         for g in self.gates.iter() {
             match g {
                 GateM::Add(ty, dst, left, right) => {
                     // Assumption: There is exactly one type ID for these circuits and it is F2.
-                    debug_assert_eq!(*ty, 0);
-
+                    assert_eq!(*ty, 0);
                     let left = memory.get(left);
                     let right = memory.get(right);
 
@@ -346,8 +349,7 @@ impl<'a> CircuitExecuter<F2> for CircuitInterpreter<'a> {
                 }
                 GateM::Mul(ty, dst, left, right) => {
                     // Assumption: There is exactly one type ID for these circuits and it is F2.
-                    debug_assert_eq!(*ty, 0);
-
+                    assert_eq!(*ty, 0);
                     let left = memory.get(left);
                     let right = memory.get(right);
 
@@ -357,18 +359,17 @@ impl<'a> CircuitExecuter<F2> for CircuitInterpreter<'a> {
                 }
                 GateM::AddConstant(ty, dst, left, right) => {
                     // Assumption: There is exactly one type ID for these circuits and it is F2.
-                    debug_assert_eq!(*ty, 0);
+                    assert_eq!(*ty, 0);
 
                     let left = memory.get(left);
                     let right = F2::from_number(right)?;
-
                     let res = backend.addc(&left, right)?;
 
                     memory.insert(*dst, res);
                 }
                 GateM::Witness(ty, dst) => {
                     // Assumption: There is exactly one type ID for these circuits and it is F2.
-                    debug_assert_eq!(*ty, 0);
+                    assert_eq!(*ty, 0);
 
                     for wid in dst.start..=dst.end {
                         let res = backend.input_private()?;
@@ -378,20 +379,91 @@ impl<'a> CircuitExecuter<F2> for CircuitInterpreter<'a> {
                 }
                 GateM::AssertZero(ty, src) => {
                     // Assumption: There is exactly one type ID for these circuits and it is F2.
-                    debug_assert_eq!(*ty, 0);
+                    assert_eq!(*ty, 0);
 
                     let src = memory.get(src);
                     backend.assert_zero(&src)?;
                 }
+                _ => unimplemented!("VOLE-in-the-head does not support gate `{g:?}`"),
+            }
+        }
+        Ok(())
+    }
+}
+
+impl<'a, F: FancyBinary + FancyConstant<F2> + FancyZeroKnowledge<F2>> FancyCircuit<F>
+    for CircuitInterpreter<'a>
+{
+    type Input = ();
+    type Output = Vec<F::Item>; // TODO: This should be `()`.
+
+    fn execute(
+        &self,
+        backend: &mut F,
+        _: Self::Input,
+        channel: &mut Channel,
+    ) -> Result<Self::Output> {
+        let mut memory = CircuitMemory::<F::Item>::new(self.max_wire_id);
+        for g in self.gates.iter() {
+            match g {
+                GateM::AssertZero(ty, src) => {
+                    // Assumption: There is exactly one type ID for these circuits and it is F2.
+                    assert_eq!(*ty, 0);
+
+                    let src = memory.get(src);
+                    backend.assert_zero(&src, channel)?;
+                }
+                GateM::Add(ty, dst, left, right) => {
+                    // Assumption: There is exactly one type ID for these circuits and it is F2.
+                    assert_eq!(*ty, 0);
+
+                    let left = memory.get(left);
+                    let right = memory.get(right);
+
+                    let res = backend.xor(&left, &right);
+
+                    memory.insert(*dst, res);
+                }
+                GateM::Mul(ty, dst, left, right) => {
+                    // Assumption: There is exactly one type ID for these circuits and it is F2.
+                    assert_eq!(*ty, 0);
+
+                    let left = memory.get(left);
+                    let right = memory.get(right);
+
+                    let res = backend.and(&left, &right, channel)?;
+
+                    memory.insert(*dst, res);
+                }
+                GateM::AddConstant(ty, dst, left, right) => {
+                    // Assumption: There is exactly one type ID for these circuits and it is F2.
+                    assert_eq!(*ty, 0);
+
+                    let left = memory.get(left);
+                    let right = F2::from_number(right)?;
+                    let right = backend.constant(right);
+
+                    let res = backend.xor(&left, &right);
+
+                    memory.insert(*dst, res);
+                }
+                GateM::Witness(ty, dst) => {
+                    // Assumption: There is exactly one type ID for these circuits and it is F2.
+                    assert_eq!(*ty, 0);
+
+                    for wid in dst.start..=dst.end {
+                        let res = backend.witness(channel)?;
+
+                        memory.insert(wid, res);
+                    }
+                }
                 _ => bail!(
                     ErrorKind::OtherError,
-                    "Invalid input: VOLE-in-the-head does not support gate {:?}",
-                    g
+                    "Invalid input: VOLE-in-the-head does not support gate {g:?}"
                 ),
             }
         }
-
-        Ok(())
+        Ok(vec![])
     }
 }
 
@@ -422,7 +494,7 @@ fn validate_circuit_header<T: Read + Seek>(
         )
     }
 
-    let expected_modulus = Number::from(FIELD_SIZE as u64);
+    let expected_modulus = Number::from(<FieldSize as Unsigned>::U64);
     match header.types[..] {
         [Type::Field { modulus }] if modulus == expected_modulus => {}
         _ => bail!(
@@ -488,7 +560,7 @@ pub(crate) struct CircuitMemory<F> {
     cont: Vec<F>,
 }
 
-impl<F: Default + Clone + Copy> CircuitMemory<F> {
+impl<F: Default + Clone> CircuitMemory<F> {
     /// Create a new circuit memory.
     ///
     /// Provided the maximum wire id, it will prepare a memory ready to received contents for
@@ -515,14 +587,14 @@ impl<F: Default + Clone + Copy> CircuitMemory<F> {
     /// This function assumes that it is called on a memory associated with a well-formed circuit,
     /// more specifically that the wire id has been previously set.
     pub(crate) fn get(&self, wid: &WireId) -> F {
-        self.cont[*wid as usize]
+        self.cont[*wid as usize].clone()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use mac_n_cheese_sieve_parser::text_parser::RelationReader;
     use std::io::Cursor;
+    use swanky_sieve_ir_parser::text_parser::RelationReader;
 
     #[test]
     fn header_cannot_include_plugins() {

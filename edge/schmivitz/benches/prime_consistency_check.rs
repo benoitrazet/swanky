@@ -2,14 +2,14 @@ use std::fmt::Debug;
 use std::hint::black_box;
 
 use criterion::{
-    criterion_group, criterion_main, measurement::WallTime, BatchSize, BenchmarkGroup,
-    BenchmarkId, Criterion,
+    BatchSize, BenchmarkGroup, BenchmarkId, Criterion, criterion_group, criterion_main,
+    measurement::WallTime,
 };
-use rand::{rngs::StdRng, Rng, SeedableRng};
+use rand::{RngExt, SeedableRng, rngs::StdRng};
 use schmivitz::bench_api::{self, HashBytes};
-use schmivitz::parameters::{D0, KC, NC};
+use schmivitz::vole_prime::parameters::{D0, KC, NC};
 use swanky_field::PrimeFiniteField;
-use swanky_field_ff_primes::{F128p, F256p, F64p};
+use swanky_field_ff_primes::{F64p, F128p, Frs256p as F256p};
 
 /// Witness lengths ℓ (ℓ̂ = ℓ + 3). `compute_Delta_Chall` doesn't depend on ℓ.
 const ELLS: &[usize] = &[1, 1024];
@@ -21,7 +21,7 @@ where
     <Fp as TryFrom<u128>>::Error: Debug,
 {
     (0..n)
-        .map(|_| Fp::try_from(rng.gen_range(0..1u128 << 31)).expect("encode failed"))
+        .map(|_| Fp::try_from(rng.random_range(0..1u128 << 31)).expect("encode failed"))
         .collect()
 }
 
@@ -59,7 +59,7 @@ where
     <Fp as TryFrom<u128>>::Error: Debug,
 {
     let mut rng = StdRng::seed_from_u64(0x4B1D);
-    let hcom: HashBytes = rng.r#gen();
+    let hcom: HashBytes = rng.random();
     for &ell in ELLS {
         let ell_hat = bench_api::prime_ell_hat_len(ell);
         let c: Vec<Fp> = elems(&mut rng, ell_hat * (NC - KC));
@@ -80,7 +80,7 @@ where
     <Fp as TryFrom<u128>>::Error: Debug,
 {
     let mut rng = StdRng::seed_from_u64(0xDE17A);
-    let h_small: HashBytes = rng.r#gen();
+    let h_small: HashBytes = rng.random();
     let u_tilde: Vec<Fp> = elems(&mut rng, 2 * KC);
     g.bench_function(field, |b| {
         b.iter_batched(

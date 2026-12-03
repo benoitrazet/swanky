@@ -2,22 +2,16 @@
 //! Implementation of the hash-based multi-use OPPRF of Kolesnikov, Matania,
 //! Pinkas, Rosulek, and Trieu (cf. <https://eprint.iacr.org/2017/799>).
 
-use rand::{CryptoRng, Rng};
+use rand::{CryptoRng, RngExt};
 use std::collections::HashSet;
 use swanky_adversary::SemiHonest;
-use swanky_block::{Block, Block512};
-use swanky_channel_legacy::AbstractChannel;
-use swanky_ocelot_error::Error;
+use swanky_channel::Channel;
+use swanky_error::{ErrorKind, Result, WrapErr, bail};
+use swanky_oprf_kkrt::Block512;
 use swanky_oprf_traits::{Receiver as OprfReceiver, Sender as OprfSender};
-use vectoreyes::{Aes128EncryptOnly, AesBlockCipher};
+use vectoreyes::{Aes128EncryptOnly, AesBlockCipher, U8x16};
 
 mod cuckoo;
-
-impl From<cuckoo::Error> for Error {
-    fn from(e: cuckoo::Error) -> Error {
-        Error::Other(format!("Cuckoo hash error: {e}"))
-    }
-}
 
 // Number of times to iterate when creating the sender's hash table.
 const N_TABLE_LOOPS: usize = 128;
@@ -26,13 +20,13 @@ const N_TABLE_LOOPS: usize = 128;
 // the Davies-Meyer-esque single-block-length compression function
 // under-the-hood, and we pre-key `k`.
 #[inline(always)]
-fn hash_input_keyed(k: &Aes128EncryptOnly, x: Block, range: usize) -> usize {
+fn hash_input_keyed(k: &Aes128EncryptOnly, x: U8x16, range: usize) -> usize {
     let h = k.encrypt(x) ^ x;
     (u128::from(h) % (range as u128)) as usize
 }
 
 // Hash `y` with key `k`, producing a result in the range `[0..range-1]`.
-fn hash_output(k: Block, y: Block512, range: usize) -> usize {
+fn hash_output(k: U8x16, y: Block512, range: usize) -> usize {
     let aes = Aes128EncryptOnly::new_with_key(k);
     hash_output_keyed(&aes, y, range)
 }
@@ -41,7 +35,7 @@ fn hash_output(k: Block, y: Block512, range: usize) -> usize {
 //
 // XXX: can we remove this re-keying? It'll speed things up a bunch.
 fn hash_output_keyed(k: &Aes128EncryptOnly, y: Block512, range: usize) -> usize {
-    let ys: [Block; 4] = y.into();
+    let ys: [U8x16; 4] = y.into();
     let h = k.encrypt(ys[0]) ^ ys[0];
     let k = Aes128EncryptOnly::new_with_key(h);
     let h = k.encrypt(ys[1]) ^ ys[1];
@@ -70,7 +64,7 @@ struct Parameters {
 }
 
 impl Parameters {
-    pub fn new(n: usize) -> Result<Self, Error> {
+    pub fn new(n: usize) -> Result<Self> {
         let (m1, m2, beta1, beta2, h1, h2) = if n <= 1 << 12 {
             (1.17, 0.15, 27, 63, 3, 2)
         } else if n <= 1 << 14 {
@@ -82,7 +76,7 @@ impl Parameters {
         } else if n <= 1 << 24 {
             (1.12, 0.17, 31, 63, 3, 2)
         } else {
-            return Err(Error::InvalidInputLength);
+            bail!(ErrorKind::CorrelationFailure, "Invalid input length");
         };
         let m1 = ((n as f32) * m1).ceil() as usize;
         let m2 = ((n as f32) * m2).ceil() as usize;
@@ -106,14 +100,13 @@ pub struct Sender<OPRF = swanky_oprf_kkrt::Sender> {
     oprf: OPRF,
 }
 
-impl<OPRF: OprfSender<Seed = Block512, Input = Block, Output = Block512> + SemiHonest>
+impl<OPRF: OprfSender<Seed = Block512, Input = U8x16, Output = Block512> + SemiHonest>
     Sender<OPRF>
 {
     /// Initialize the OPPRF sender.
-    pub fn init<C, RNG>(channel: &mut C, rng: &mut RNG) -> Result<Self, Error>
+    pub fn init<RNG>(channel: &mut Channel, rng: &mut RNG) -> Result<Self>
     where
-        C: AbstractChannel,
-        RNG: CryptoRng + Rng,
+        RNG: CryptoRng,
     {
         let oprf = OPRF::init(channel, rng)?;
         Ok(Self { oprf })
@@ -121,22 +114,21 @@ impl<OPRF: OprfSender<Seed = Block512, Input = Block, Output = Block512> + SemiH
 
     /// Run the OPPRF for `ninputs` inputs with the pairs given in
     /// `points` as the programmed points.
-    pub fn send<C, RNG>(
+    pub fn send<RNG>(
         &mut self,
-        channel: &mut C,
-        points: &[(Block, Block512)],
+        channel: &mut Channel,
+        points: &[(U8x16, Block512)],
         ninputs: usize,
         rng: &mut RNG,
-    ) -> Result<(), Error>
+    ) -> Result<()>
     where
-        C: AbstractChannel,
-        RNG: CryptoRng + Rng,
+        RNG: CryptoRng,
     {
         let params = Parameters::new(ninputs)?;
         // Receive `hashkeys` from the receiver. These are used to fill `bins` below.
         let mut hashkeys = Vec::with_capacity(params.h1 + params.h2);
         for _ in 0..params.h1 + params.h2 {
-            let h = channel.read_block()?;
+            let h = channel.read::<U8x16>()?;
             let aes = Aes128EncryptOnly::new_with_key(h);
             hashkeys.push(aes);
         }
@@ -190,31 +182,30 @@ impl<OPRF: OprfSender<Seed = Block512, Input = Block, Output = Block512> + SemiH
         Ok(())
     }
 
-    fn process_oprf_output<C, RNG>(
+    fn process_oprf_output<RNG>(
         &mut self,
-        channel: &mut C,
+        channel: &mut Channel,
         seed: Block512,
-        points: Vec<(Block, Block512)>,
+        points: Vec<(U8x16, Block512)>,
         npoints: usize,
         rng: &mut RNG,
-    ) -> Result<(), Error>
+    ) -> Result<()>
     where
-        C: AbstractChannel,
-        RNG: CryptoRng + Rng,
+        RNG: CryptoRng,
     {
         // Check that all input points are unique.
         debug_assert_eq!(
             points
                 .iter()
                 .map(|(x, _)| *x)
-                .collect::<std::collections::HashSet<Block>>()
+                .collect::<std::collections::HashSet<U8x16>>()
                 .len(),
             points.len()
         );
 
         assert!(points.len() <= npoints);
 
-        let mut v = rng.r#gen::<Block>();
+        let mut v = rng.random::<U8x16>();
         let mut aes = Aes128EncryptOnly::new_with_key(v);
         let mut map = HashSet::with_capacity(points.len());
         // Store compute `y`s and `h`s for later use.
@@ -244,13 +235,13 @@ impl<OPRF: OprfSender<Seed = Block512, Input = Block, Output = Block512> + SemiH
                     break;
                 }
                 // Try again.
-                v = rng.r#gen::<Block>();
+                v = rng.random::<U8x16>();
                 aes = Aes128EncryptOnly::new_with_key(v);
                 map.clear();
             }
             if map.len() == points.len() {
                 // Success! Send `m` to the receiver and exit the loop.
-                channel.write_usize(m)?;
+                channel.write(&m)?;
                 break;
             }
             // Failure :-(. Increment `offset` and try again.
@@ -264,15 +255,17 @@ impl<OPRF: OprfSender<Seed = Block512, Input = Block, Output = Block512> + SemiH
         // Fill rest of table with random elements.
         for entry in table.iter_mut() {
             if *entry == Block512::default() {
-                *entry = rng.r#gen::<Block512>();
+                *entry = rng.random::<Block512>();
             }
         }
         // Send `v` and `table` to the receiver.
-        channel.write_block(&v)?;
+        channel.write(&v)?;
         for entry in table.iter() {
-            channel.write_block512(entry)?;
+            channel.write_bytes(entry.as_ref())?;
         }
-        channel.flush()?;
+        channel
+            .force_flush()
+            .wrap_err(ErrorKind::NetworkError, "Unable to flush channel")?;
         Ok(())
     }
 
@@ -300,29 +293,27 @@ pub struct Receiver<OPRF: OprfReceiver + SemiHonest = swanky_oprf_kkrt::Receiver
     oprf: OPRF,
 }
 
-impl<OPRF: OprfReceiver<Seed = Block512, Input = Block, Output = Block512> + SemiHonest>
+impl<OPRF: OprfReceiver<Seed = Block512, Input = U8x16, Output = Block512> + SemiHonest>
     Receiver<OPRF>
 {
     /// Initialize the OPPRF receiver.
-    pub fn init<C, RNG>(channel: &mut C, rng: &mut RNG) -> Result<Self, Error>
+    pub fn init<RNG>(channel: &mut Channel, rng: &mut RNG) -> Result<Self>
     where
-        C: AbstractChannel,
-        RNG: CryptoRng + Rng,
+        RNG: CryptoRng,
     {
         let oprf = OPRF::init(channel, rng)?;
         Ok(Self { oprf })
     }
 
     /// Run the OPPRF on inputs provided by the `inputs` slice.
-    pub fn receive<C, RNG>(
+    pub fn receive<RNG>(
         &mut self,
-        channel: &mut C,
-        inputs: &[Block],
+        channel: &mut Channel,
+        inputs: &[U8x16],
         rng: &mut RNG,
-    ) -> Result<Vec<Block512>, Error>
+    ) -> Result<Vec<Block512>>
     where
-        C: AbstractChannel,
-        RNG: CryptoRng + Rng,
+        RNG: CryptoRng,
     {
         let params = Parameters::new(inputs.len())?;
         let table;
@@ -333,8 +324,8 @@ impl<OPRF: OprfReceiver<Seed = Block512, Input = Block, Output = Block512> + Sem
 
         loop {
             let hashkeys = (0..params.h1 + params.h2)
-                .map(|_| rng.r#gen())
-                .collect::<Vec<Block>>();
+                .map(|_| rng.random())
+                .collect::<Vec<U8x16>>();
             // Build a cuckoo hash table using `hashkeys`.
             if let Ok(table_) = cuckoo::CuckooHash::build(
                 inputs,
@@ -345,9 +336,11 @@ impl<OPRF: OprfReceiver<Seed = Block512, Input = Block, Output = Block512> + Sem
                 table = table_;
                 // Send `hashkeys` to the sender.
                 for h in hashkeys.into_iter() {
-                    channel.write_block(&h)?;
+                    channel.write(&h)?;
                 }
-                channel.flush()?;
+                channel
+                    .force_flush()
+                    .wrap_err(ErrorKind::NetworkError, "Unable to flush channel")?;
                 break;
             }
         }
@@ -363,20 +356,23 @@ impl<OPRF: OprfReceiver<Seed = Block512, Input = Block, Output = Block512> + Sem
                 if let Some(item) = item {
                     item.entry
                 } else {
-                    rng.r#gen::<Block>()
+                    rng.random::<U8x16>()
                 }
             })
-            .collect::<Vec<Block>>();
+            .collect::<Vec<U8x16>>();
         let oprf_outputs = self.oprf.receive(channel, &items, rng)?;
 
         let zero = Block512::default();
         for (item, output) in table.items.into_iter().zip(oprf_outputs) {
-            let m = channel.read_usize()?;
-            let v = channel.read_block()?;
+            let m = channel.read::<usize>()?;
+            let v = channel.read::<U8x16>()?;
             let h = hash_output(v, output, m);
             let mut output = output;
             for i in 0..m {
-                let entry = channel.read_block512()?;
+                let mut entry = Block512::default();
+                channel
+                    .read_bytes(entry.as_mut())
+                    .wrap_err(ErrorKind::NetworkError, "Unable to read block512")?;
                 output ^= if i == h { entry } else { zero };
             }
             if let Some(item) = item {
@@ -395,11 +391,7 @@ impl<OPRF: OprfReceiver<Seed = Block512, Input = Block, Output = Block512> + Sem
 mod tests {
     use super::*;
     use super::{Receiver as KmprtReceiver, Sender as KmprtSender};
-    use std::{
-        io::{BufReader, BufWriter},
-        os::unix::net::UnixStream,
-    };
-    use swanky_channel_legacy::Channel;
+    use swanky_channel::local::local_channel_pair;
     use swanky_rng::SwankyRng;
 
     fn _test_opprf_points(ninputs: usize, npoints: usize, npoints_bound: usize) {
@@ -407,36 +399,33 @@ mod tests {
         assert!(npoints <= npoints_bound);
         let mut rng = SwankyRng::new();
         let points = (0..npoints)
-            .map(|_| (rng.r#gen::<Block>(), rng.r#gen()))
-            .collect::<Vec<(Block, Block512)>>();
+            .map(|_| (rng.random::<U8x16>(), rng.random()))
+            .collect::<Vec<(U8x16, Block512)>>();
         let xs = points[0..ninputs]
             .iter()
             .map(|(x, _)| *x)
-            .collect::<Vec<Block>>();
+            .collect::<Vec<U8x16>>();
         let ys = points[0..ninputs]
             .iter()
             .map(|(_, y)| *y)
             .collect::<Vec<Block512>>();
-        let (sender, receiver) = UnixStream::pair().unwrap();
         let points_ = points.clone();
-        let handle = std::thread::spawn(move || {
-            let mut rng = SwankyRng::new();
-            let reader = BufReader::new(sender.try_clone().unwrap());
-            let writer = BufWriter::new(sender);
-            let mut channel = Channel::new(reader, writer);
-            let mut oprf =
-                KmprtSender::<swanky_oprf_kkrt::Sender>::init(&mut channel, &mut rng).unwrap();
-            oprf.send(&mut channel, &points_, ninputs, &mut rng)
-                .unwrap();
-        });
-        let mut rng = SwankyRng::new();
-        let reader = BufReader::new(receiver.try_clone().unwrap());
-        let writer = BufWriter::new(receiver);
-        let mut channel = Channel::new(reader, writer);
-        let mut oprf =
-            KmprtReceiver::<swanky_oprf_kkrt::Receiver>::init(&mut channel, &mut rng).unwrap();
-        let outputs = oprf.receive(&mut channel, &xs, &mut rng).unwrap();
-        handle.join().unwrap();
+        let (_, outputs) = local_channel_pair(
+            |c| {
+                let mut rng = SwankyRng::new();
+                let mut oprf = KmprtSender::<swanky_oprf_kkrt::Sender>::init(c, &mut rng).unwrap();
+                oprf.send(c, &points_, ninputs, &mut rng).unwrap();
+                Ok(())
+            },
+            |c| {
+                let mut rng = SwankyRng::new();
+                let mut oprf =
+                    KmprtReceiver::<swanky_oprf_kkrt::Receiver>::init(c, &mut rng).unwrap();
+                Ok(oprf.receive(c, &xs, &mut rng).unwrap())
+            },
+        )
+        .unwrap();
+
         let mut okay = true;
         for j in 0..ninputs {
             if ys[j] != outputs[j] {

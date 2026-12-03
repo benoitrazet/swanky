@@ -1,24 +1,46 @@
 // line Contains the PRG and the hash stuff
 
-use crate::parameters::SECURITY_PARAM;
+use crate::vole_prime::parameters::SECURITY_PARAM;
 // use crate::vole_prime::parameters::MAX_LIMBS_SUPPORTED;
 // use crate::vole_prime::parameters::ONE_LIMB;
 
-use crate::parameters::{MAX_BIT_LEN, MAX_LIMBS_SUPPORTED, ONE_LIMB};
+use crate::vole_prime::parameters::{MAX_BIT_LEN, MAX_LIMBS_SUPPORTED, ONE_LIMB};
 
 use crate::vole_prime::utils::get_vec_u8_bit;
 
-use crate::vole::crypto_primitives::{Com, H1, IV, Key, Seed};
 use aes::Aes128;
-use aes::cipher::{BlockEncrypt, KeyInit};
-use aes::cipher::generic_array::GenericArray;
-use sha3::{
-    digest::{ExtendableOutput, Update, XofReader},
-};
+use aes::cipher::{BlockCipherEncrypt, KeyInit};
+use hybrid_array::{Array, typenum::U16};
+use sha3::digest::{ExtendableOutput, Update, XofReader};
 use shake::Shake128;
 use swanky_field::PrimeFiniteField;
 #[cfg(test)]
 use swanky_field_binary::F2;
+
+pub(crate) type IV = [u8; 16];
+pub(crate) type Key = [u8; SECURITY_PARAM / 8];
+pub(crate) type Seed = Key;
+pub(crate) type Com = [u8; H1_LENGTH];
+pub(crate) const H1_LENGTH: usize = SECURITY_PARAM * 2 / 8;
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct H1(pub(crate) Com);
+
+impl H1 {
+    pub(crate) fn from_bytes(bytes: &[u8]) -> Self {
+        h1(bytes)
+    }
+
+    pub(crate) fn into_com(self) -> Com {
+        self.0
+    }
+}
+
+impl AsRef<Com> for H1 {
+    fn as_ref(&self) -> &Com {
+        &self.0
+    }
+}
 
 pub(crate) struct pPRG {
     aes0: Aes128,
@@ -28,7 +50,7 @@ pub(crate) struct pPRG {
 impl pPRG {
     /// Create a PRG from an an initialization vector `iv`.
     pub(crate) fn new(seed: IV, iv: IV) -> Self {
-        let key: GenericArray<u8, _> = GenericArray::from(seed);
+        let key = Array::<u8, U16>::from(seed);
         let aes0 = Aes128::new(&key);
 
         let counter = u128::from_le_bytes(iv);
@@ -48,12 +70,12 @@ impl pPRG {
     /// This function corresponds to `PRG.encrypt` in the spec.
     pub(crate) fn encrypt_double(&mut self) -> (Key, Key) {
         const BLOCKS: usize = 2;
-        let block = GenericArray::from([0u8; 16]);
+        let block = Array::from([0u8; 16]);
         let mut blocks = [block; BLOCKS];
 
         // encrypt blocks in place
         for block in blocks.iter_mut() {
-            *block = GenericArray::from(self.counter_to_bytes());
+            *block = Array::from(self.counter_to_bytes());
             self.incr();
         }
         self.aes0.encrypt_blocks(&mut blocks);
@@ -71,12 +93,12 @@ impl pPRG {
         let mut remaining: i64 = l.try_into().unwrap();
 
         const BLOCKS: usize = 16;
-        let block = GenericArray::from([0u8; 16]);
+        let block = Array::from([0u8; 16]);
         let mut blocks = [block; BLOCKS];
         while remaining > 0 {
             // encrypt blocks in place
             for block in blocks.iter_mut() {
-                *block = GenericArray::from(self.counter_to_bytes());
+                *block = Array::from(self.counter_to_bytes());
                 self.incr();
             }
             self.aes0.encrypt_blocks(&mut blocks);
@@ -101,16 +123,16 @@ impl pPRG {
 
     pub(crate) fn fill_bytes(mut self, out: &mut [u8]) {
         const BLOCKS: usize = 16;
-        let block = GenericArray::from([0u8; 16]);
+        let block = Array::from([0u8; 16]);
         let mut blocks = [block; BLOCKS];
- 
+
         for chunk in out.chunks_mut(BLOCKS * 16) {
             for block in blocks.iter_mut() {
-                *block = GenericArray::from(self.counter_to_bytes());
+                *block = Array::from(self.counter_to_bytes());
                 self.incr();
             }
             self.aes0.encrypt_blocks(&mut blocks);
- 
+
             // The last AES block of the last chunk may be only partly needed.
             for (dst, block) in chunk.chunks_mut(16).zip(blocks.iter()) {
                 dst.copy_from_slice(&block[..dst.len()]);
@@ -124,11 +146,11 @@ impl pPRG {
         let mut remaining: i64 = bit_len.try_into().unwrap();
 
         const BLOCKS: usize = 16;
-        let block = GenericArray::from([0u8; 16]);
+        let block = Array::from([0u8; 16]);
         let mut blocks = [block; BLOCKS];
         while remaining > 0 {
             for block in blocks.iter_mut() {
-                *block = GenericArray::from(self.counter_to_bytes());
+                *block = Array::from(self.counter_to_bytes());
                 self.incr();
             }
             self.aes0.encrypt_blocks(&mut blocks);
@@ -164,7 +186,7 @@ impl pPRG {
         let mut res = Vec::with_capacity(repetition_param);
 
         for _ in 0..repetition_param {
-            let mut block = GenericArray::from(self.counter_to_bytes());
+            let mut block = Array::from(self.counter_to_bytes());
             self.aes0.encrypt_block(&mut block);
             self.incr();
 
@@ -182,22 +204,22 @@ pub(crate) fn prg_expand_to_fp<Fp: PrimeFiniteField>(
 ) {
     let Fp_bit_len = Fp::ZERO.bit_decomposition().len();
     let bit_len = n * Fp_bit_len;
- 
+
     // Other field sizes (for example 127 bits): keep the existing generic path.
     if Fp_bit_len % 64 != 0 {
         *out = prg_compact_to_fp(prg.prg_compact(bit_len), bit_len);
         return;
     }
- 
+
     let byte_len = Fp_bit_len / 8;
- 
+
     bytes.resize(n * byte_len, 0);
     prg.fill_bytes(bytes);
- 
+
     // A correctly typed, correctly sized byte array for `from_bytes`.
     let mut repr = Fp::ZERO.to_bytes();
     assert_eq!(repr.len(), byte_len);
- 
+
     out.clear();
     for chunk in bytes.chunks_exact(byte_len) {
         repr.copy_from_slice(chunk);
@@ -361,10 +383,9 @@ pub(crate) fn h1(inp: &[u8]) -> H1 {
     out
 }
 
-
 #[test]
 fn prg_expand_to_fp_matches_prg_compact_to_fp() {
-    use swanky_field_ff_primes::{F128p, F256p, F64p};
+    use swanky_field_ff_primes::{F64p, F128p, Frs256p as F256p};
 
     fn check<Fp: PrimeFiniteField>() {
         let seed = [7u8; 16];
@@ -372,8 +393,7 @@ fn prg_expand_to_fp_matches_prg_compact_to_fp() {
         let (mut bytes, mut new) = (Vec::new(), Vec::new());
         for n in [1usize, 2, 33, 1027] {
             let bit_len = n * Fp::ZERO.bit_decomposition().len();
-            let old: Vec<Fp> =
-                prg_compact_to_fp(pPRG::new(seed, iv).prg_compact(bit_len), bit_len);
+            let old: Vec<Fp> = prg_compact_to_fp(pPRG::new(seed, iv).prg_compact(bit_len), bit_len);
             prg_expand_to_fp::<Fp>(pPRG::new(seed, iv), n, &mut bytes, &mut new);
             assert!(old == new, "mismatch for n = {n}");
         }

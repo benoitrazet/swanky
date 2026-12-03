@@ -18,19 +18,29 @@ publish.workspace = true
 version.workspace = true
 
 [dependencies]
-env_logger.workspace = true
-generic-array.workspace = true
+diet-mac-and-cheese.workspace = true
+fancy-traits.workspace = true
+swanky-sieve-ir-parser.workspace = true
+swanky-channel.workspace = true
+swanky-error.workspace = true
+swanky-field.workspace = true
+swanky-field-binary.workspace = true
+swanky-rng.workspace = true
+swanky-serialization.workspace = true
+# TODO: Remove this crate once we've moved fully to the `Circuit` API in
+# `fancy-traits`.
+swanky-sieve-ir-api.workspace = true
+
+hybrid-array.workspace = true
 itertools.workspace = true
 log.workspace = true
 merlin.workspace = true
-pretty_env_logger.workspace = true
 rand.workspace = true
 rayon.workspace = true
 sha3.workspace = true
 shake.workspace = true
 tempfile.workspace = true
 
-# I copied the missing ones from the gitlab, else was not compiling
 aes.workspace = true
 blake3.workspace = true
 proptest.workspace = true
@@ -38,30 +48,23 @@ swanky-field-ff-primes.workspace = true
 swanky-field-fft.workspace = true
 crypto-bigint.workspace = true
 
-diet-mac-and-cheese.workspace = true
-mac-n-cheese-sieve-parser.workspace = true
-swanky-error.workspace = true
-swanky-field.workspace = true
-swanky-field-binary.workspace = true
-swanky-rng.workspace = true
-swanky-serialization.workspace = true
-swanky-sieve-ir-api.workspace = true
-vectoreyes.workspace = true
-
 [dev-dependencies]
+env_logger.workspace = true
+fancy-circuits.workspace = true
+swanky-sieve-ir-codegen.workspace = true
+
 criterion.workspace = true
 proptest.workspace = true
-swanky-sieve-ir-codegen.workspace = true
 
 [lints]
 workspace = true
 
-[features]
-bench = []
-
 [[bench]]
 name = "benchmark"
 harness = false
+
+[features]
+bench = []
 
 [[bench]]
 name = "prime_all_but_one_vc"

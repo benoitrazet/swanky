@@ -34,12 +34,12 @@ pub mod serde_index {
 mod tests {
     use crate::{Circuit, circuitgen::random_circuit};
     use proptest::prelude::*;
-    use rand::{SeedableRng, distributions::Uniform, prelude::Distribution};
-    use swanky_block::Block;
+    use rand::{SeedableRng, distr::Uniform, prelude::Distribution};
     use swanky_rng::SwankyRng;
+    use vectoreyes::U8x16;
 
-    fn any_seed() -> impl Strategy<Value = Block> {
-        any::<u128>().prop_map(Block::from)
+    fn any_seed() -> impl Strategy<Value = U8x16> {
+        any::<u128>().prop_map(U8x16::from)
     }
 
     macro_rules! test_serialization {
@@ -48,9 +48,9 @@ mod tests {
                 #[test]
                 fn $name(seed in any_seed()) {
                     let mut rng = SwankyRng::from_seed(seed);
-                    let ninputs_range = Uniform::from(2..100);
-                    let noutputs_range = Uniform::from(2..100);
-                    let ngates_range = Uniform::from(200..2000);
+                    let ninputs_range = Uniform::try_from(2..100).expect("bounds finite and low < high");
+                    let noutputs_range = Uniform::try_from(2..100).expect("bounds finite and low < high");
+                    let ngates_range = Uniform::try_from(200..2000).expect("bounds finite and low < high");
                     let ninputs = ninputs_range.sample(&mut rng);
                     let noutputs = noutputs_range.sample(&mut rng);
                     let ngates = ngates_range.sample(&mut rng);

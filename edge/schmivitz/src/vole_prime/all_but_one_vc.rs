@@ -4,14 +4,14 @@
 
 use std::iter::zip;
 
-use crate::vole::all_but_one_vc::{h1_on_coms, tree};
-use crate::vole::crypto_primitives::{Com, H1, IV, Key, Seed};
+use crate::vole_prime::commitment::Decom;
+use crate::vole_prime::commitment::Keys;
+use crate::vole_prime::commitment::Pdecom;
+use crate::vole_prime::commitment::{h1_on_coms, tree};
+use crate::vole_prime::crypto_primitives::{Com, H1, IV, Key, Seed};
 use crate::vole_prime::crypto_primitives::{h1, pPRG};
+use rand::RngExt;
 use swanky_field::PrimeFiniteField;
-use rand::Rng;
-use crate::vole::all_but_one_vc::Keys;
-use crate::vole::all_but_one_vc::Decom;
-use crate::vole::all_but_one_vc::Pdecom;
 
 /// Converts chall Fp to u8 vector accoridng to the bit len of chall Fp.
 /* pub(crate) fn chall_fp_vec_to_bytes_vec<Fp: PrimeFiniteField>(chall_fp: &Vec<Fp>) -> Vec<u8> {
@@ -32,7 +32,7 @@ use crate::vole::all_but_one_vc::Pdecom;
 
 pub(crate) fn chall_fp_vec_to_bytes_vec<Fp: PrimeFiniteField>(chall_fp: &Vec<Fp>) -> Vec<u8> {
     assert!(Fp::ZERO.bit_decomposition().len() >= 32);
- 
+
     let byte_len = Fp::ZERO.to_bytes().len();
     let mut out = Vec::with_capacity(chall_fp.len() * byte_len);
     for fp in chall_fp {
@@ -40,7 +40,6 @@ pub(crate) fn chall_fp_vec_to_bytes_vec<Fp: PrimeFiniteField>(chall_fp: &Vec<Fp>
     }
     out
 }
-
 
 /* /// Pass the u8 vector of the Fp chall. Returns the correct u8 chall for the ith tree.
 pub(crate) fn get_chall_for_ith_tree(
@@ -62,7 +61,6 @@ pub(crate) fn get_chall_for_ith_tree(
     return ret_chall_bytes;
 } */
 
-
 /// Pass the u8 vector of the Fp chall. Returns the correct u8 chall for the ith tree.
 pub(crate) fn get_chall_for_ith_tree(
     chall_bytes: &[u8],
@@ -76,8 +74,6 @@ pub(crate) fn get_chall_for_ith_tree(
 
     chall_bytes[start..start + byte_len].to_vec()
 }
-
-
 
 /// Takes the BAVC comms and returns H1
 // pub(crate) fn h1_on_coms(coms: &[Com]) -> H1 {
@@ -179,7 +175,9 @@ pub(crate) fn open(decom: &Decom, chall_as_bytes: Vec<u8>, tree_depth: usize) ->
     let (ks, coms) = decom;
     let mut computed_chall_num: usize = 0;
 
-    let chall_as_bits = (0..tree_depth).map(|d| (chall_as_bytes[d / 8] >> d % 8) & 1 == 1).collect::<Vec<_>>();
+    let chall_as_bits = (0..tree_depth)
+        .map(|d| (chall_as_bytes[d / 8] >> d % 8) & 1 == 1)
+        .collect::<Vec<_>>();
 
     // let mut chall_as_bits: Vec<bool> = Vec::with_capacity(tree_depth);
     // for d in 0..tree_depth {
@@ -190,7 +188,7 @@ pub(crate) fn open(decom: &Decom, chall_as_bytes: Vec<u8>, tree_depth: usize) ->
         let b = chall_as_bits[(tree_depth - 1) - d]; // iter.rev
         // let b_num = if b { 1 } else { 0 };
         let idx: usize = (2 * computed_chall_num) + (1 - (b as usize));
-        cop.push(ks.get(d + 1, idx));
+        cop.push(ks.get(d + 1, idx).0);
 
         computed_chall_num = (2 * computed_chall_num) + (b as usize);
     }
@@ -240,14 +238,17 @@ mod test {
 
     use std::sync::Once;
 
-use super::{open, reconstruct, Key, Pdecom, IV};
-    use crate::{vole::all_but_one_vc::commit, vole_prime::all_but_one_vc::{
-        Seed, chall_fp_vec_to_bytes_vec, get_chall_for_ith_tree, num_rec,
-    }};
+    use super::{IV, Key, Pdecom, open, reconstruct};
+    use crate::{
+        vole_prime::all_but_one_vc::{
+            Seed, chall_fp_vec_to_bytes_vec, get_chall_for_ith_tree, num_rec,
+        },
+        vole_prime::commitment::commit,
+    };
     use proptest::prelude::*;
-    use rand::Rng;
+    use rand::RngExt;
     use swanky_field::{FiniteField, PrimeFiniteField};
-    use swanky_field_ff_primes::{Frs127p, F128p, F256p, F32p, F64p};
+    use swanky_field_ff_primes::{F32p, F64p, F128p, Frs127p, Frs256p as F256p};
 
     static INIT: Once = Once::new();
     fn init_logger() {
@@ -263,10 +264,9 @@ use super::{open, reconstruct, Key, Pdecom, IV};
         Fp: FiniteField + PrimeFiniteField + swanky_field_fft::FieldForFFT<2>,
         <Fp as TryFrom<u128>>::Error: std::fmt::Debug,
     {
-
         // if log-level `RUST_LOG` not already set, then set to info
         init_logger();
-        
+
         let mut depth = 4;
         let mut chall = 0;
         let mut chall_fp = Vec::with_capacity(1);
@@ -314,7 +314,6 @@ use super::{open, reconstruct, Key, Pdecom, IV};
         t0: usize,
         chall_byte_len: usize,
     ) -> Result<(), TestCaseError> {
-
         // if log-level `RUST_LOG` not already set, then set to info
         init_logger();
 
@@ -344,7 +343,6 @@ use super::{open, reconstruct, Key, Pdecom, IV};
         Fp: FiniteField + PrimeFiniteField + swanky_field_fft::FieldForFFT<2>,
         <Fp as TryFrom<u128>>::Error: std::fmt::Debug,
     {
-
         // if log-level `RUST_LOG` not already set, then set to info
         init_logger();
 
@@ -365,7 +363,7 @@ use super::{open, reconstruct, Key, Pdecom, IV};
                     let mut chall_fp = Vec::with_capacity(chall_Fp_len);
 
                     for _ in 0..chall_Fp_len {
-                        let chall = rand::thread_rng().gen_range(0..(1 << tree_depth) - 1);
+                        let chall = rand::rng().random_range(0..(1 << tree_depth) - 1);
                         chall_fp.push(Fp::try_from(chall).expect("encode failed"));
                     }
 
@@ -395,7 +393,6 @@ use super::{open, reconstruct, Key, Pdecom, IV};
         chall_fp: Vec<Fp>,
         tree_depth: usize,
     ) -> Result<(), TestCaseError> {
-
         // if log-level `RUST_LOG` not already set, then set to info
         init_logger();
 
@@ -423,12 +420,12 @@ use super::{open, reconstruct, Key, Pdecom, IV};
         init_logger();
 
         let mut ur = [0u8; 32];
-        rand::thread_rng().fill(&mut ur);
+        rand::rng().fill(&mut ur);
         let iv: IV = ur[0..16].try_into().unwrap();
         let r: Seed = ur[16..32].try_into().unwrap();
 
         for tree_depth in (2..16).step_by(4) {
-            let chall = rand::thread_rng().gen_range(0..(1 << tree_depth) - 1);
+            let chall = rand::rng().random_range(0..(1 << tree_depth) - 1);
             let mut chall_fp = Vec::with_capacity(1);
             chall_fp.push(Fp::try_from(chall).expect("encode failed"));
             test_1_vc_correctness(r, iv, chall_fp, tree_depth).unwrap();

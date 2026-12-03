@@ -1,9 +1,9 @@
 use std::hint::black_box;
 
-use criterion::{criterion_group, criterion_main, BatchSize, BenchmarkId, Criterion, Throughput};
-use rand::{rngs::StdRng, Rng, SeedableRng};
+use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
+use rand::{RngExt, SeedableRng, rngs::StdRng};
 
-use schmivitz::bench_api::{self, Key, IV};
+use schmivitz::bench_api::{self, IV, Key};
 
 /// Tree depths to benchmark. Each tree has 2^depth leaves.
 const DEPTHS: &[usize] = &[4, 8, 10, 12, 14, 16];
@@ -11,9 +11,9 @@ const DEPTHS: &[usize] = &[4, 8, 10, 12, 14, 16];
 /// Deterministic key, IV and a challenge (leaf index) valid for `depth`.
 fn inputs(depth: usize) -> (Key, IV, Vec<u8>) {
     let mut rng = StdRng::seed_from_u64(0xBA7C ^ depth as u64);
-    let r: Key = rng.r#gen();
-    let iv: IV = rng.r#gen();
-    let leaf: u64 = rng.gen_range(0..(1u64 << depth));
+    let r: Key = rng.random();
+    let iv: IV = rng.random();
+    let leaf: u64 = rng.random_range(0..(1u64 << depth));
     // num_rec reads bits little-endian, LSB first, so little-endian bytes are a valid challenge.
     let chall = leaf.to_le_bytes().to_vec();
     (r, iv, chall)

@@ -24,7 +24,7 @@ pub const fn ggm_temporary_storage_size(depth: usize) -> usize {
 /// `tmp_storage` allows `ggm` to preserve allocations across invocations. It should be a slice
 /// of size `ggm_temporary_storage_size(depth)`. Its contents should be ignored.
 /// `depth` doesn't count the "root" node.
-pub fn ggm<FE: FiniteField, T: From<U8x16>, Dst: Extend<(T, T)>>(
+pub fn ggm<FE: FiniteField, T: From<U8x16>, Dst: Extend<[T; 2]>>(
     depth: usize,
     initial_seed: U8x16,
     aes: &(Aes128EncryptOnly, Aes128EncryptOnly),
@@ -52,10 +52,11 @@ pub fn ggm<FE: FiniteField, T: From<U8x16>, Dst: Extend<(T, T)>>(
         debug_assert_eq!(current_level.len(), 1 << (i + 1));
         debug_assert_eq!(current_level.len() % 2, 0);
         debug_assert_eq!(current_level.len(), 2 * prev_level.len());
-        let prev_chunks = prev_level.chunks_exact(Aes128EncryptOnly::BLOCK_COUNT_HINT);
-        let prev_remainder = prev_chunks.remainder();
-        let current_chunks =
-            current_level.chunks_exact_mut(Aes128EncryptOnly::BLOCK_COUNT_HINT * 2);
+        let (prev_chunks, prev_remainder) =
+            prev_level.as_chunks::<{ Aes128EncryptOnly::BLOCK_COUNT_HINT }>();
+        let current_chunks = current_level
+            .as_chunks_mut::<{ Aes128EncryptOnly::BLOCK_COUNT_HINT * 2 }>()
+            .0;
         // This loop does the same job as:
         // let mut k0 = Default::default();
         // let mut k1 = Default::default();
@@ -70,10 +71,7 @@ pub fn ggm<FE: FiniteField, T: From<U8x16>, Dst: Extend<(T, T)>>(
         //     seeds.push(s1);
         // }
         // keys.push((k0, k1));
-        for (current, chunk) in current_chunks.zip(prev_chunks) {
-            let chunk: [U8x16; Aes128EncryptOnly::BLOCK_COUNT_HINT] = chunk
-                .try_into()
-                .expect("Chunks ought to be the size we've specified.");
+        for (current, &chunk) in current_chunks.iter_mut().zip(prev_chunks) {
             let s0 = aes.0.encrypt_many(chunk);
             let s1 = aes.1.encrypt_many(chunk);
             let s0 = s0.array_zip(chunk).array_map(
@@ -103,10 +101,15 @@ pub fn ggm<FE: FiniteField, T: From<U8x16>, Dst: Extend<(T, T)>>(
             );
         }
         let current_remainder = current_level
-            .chunks_exact_mut(Aes128EncryptOnly::BLOCK_COUNT_HINT * 2)
-            .into_remainder();
+            .as_chunks_mut::<{ Aes128EncryptOnly::BLOCK_COUNT_HINT * 2 }>()
+            .1;
         debug_assert_eq!(current_remainder.len() % 2, 0);
-        for (current, s) in current_remainder.chunks_exact_mut(2).zip(prev_remainder) {
+        for (current, s) in current_remainder
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
+            .zip(prev_remainder)
+        {
             let s0 = aes.0.encrypt(*s) ^ *s;
             let s1 = aes.1.encrypt(*s) ^ *s;
             current[0] = s0;
@@ -114,7 +117,7 @@ pub fn ggm<FE: FiniteField, T: From<U8x16>, Dst: Extend<(T, T)>>(
             k0 ^= s0;
             k1 ^= s1;
         }
-        (k0.into(), k1.into())
+        [k0.into(), k1.into()]
     }));
     // TODO: fuse this loop with the previous loop.
     let exp = 1 << depth;
@@ -192,11 +195,10 @@ pub fn ggm_prime<
         // Apply our PRF (lambda s: aes.encrypt(s) ^ s) to the previous level to generate the new
         // level.
         let mut level_xor = ot_output[level - 1];
-        let mut prev_level = prev_level.chunks_exact(Aes128EncryptOnly::BLOCK_COUNT_HINT);
+        let (prev_level, prev_level_remainder) =
+            prev_level.as_chunks::<{ Aes128EncryptOnly::BLOCK_COUNT_HINT }>();
         let mut i = 0;
-        for parents in prev_level.by_ref() {
-            let parents = <&[U8x16; Aes128EncryptOnly::BLOCK_COUNT_HINT]>::try_from(parents)
-                .expect("The chunk size matches");
+        for parents in prev_level {
             let parents = parents.array_enumerate().array_map(
                 #[inline(always)]
                 |(j, parent)| {
@@ -270,11 +272,10 @@ pub fn ggm_prime<
             // TODO: write current_level_entries
             i += Aes128EncryptOnly::BLOCK_COUNT_HINT;
         }
-        for (i, (parent, current)) in prev_level
-            .remainder()
+        for (i, (parent, current)) in prev_level_remainder
             .iter()
             .copied()
-            .zip(current_level.chunks_exact_mut(2))
+            .zip(current_level.as_chunks_mut::<2>().0)
             .enumerate()
         {
             // TODO: constant time
@@ -330,10 +331,10 @@ pub fn ggm_prime<
 mod tests {
     use super::*;
     use proptest::prelude::*;
-    use swanky_bytearray_utils::unpack_bits;
     use swanky_field::FiniteField;
-    use swanky_field_binary::{F2, F63b, F128b};
+    use swanky_field_binary::{F2, F2BitDeserializer, F63b, F128b};
     use swanky_field_f61p::F61p;
+    use swanky_serialization::SequenceDeserializer;
 
     fn test_ggm_<VF: FiniteField + IsSubFieldOf<FE>, FE: FiniteField>(
         depth: usize,
@@ -360,12 +361,15 @@ mod tests {
             &mut keys,
             &mut vec![U8x16::ZERO; ggm_temporary_storage_size(depth)],
         );
-        let mut alpha_bits = unpack_bits(&alpha.to_le_bytes(), keys.len());
+        let mut alpha_bits = F2BitDeserializer::new(&mut std::io::empty())
+            .unwrap()
+            .read_vec(&mut &alpha.to_le_bytes()[..], keys.len())
+            .unwrap();
         alpha_bits.reverse();
         let alpha_keys: Vec<U8x16> = alpha_bits
             .iter()
             .zip(keys.iter())
-            .map(|(b, k)| if !*b { k.1 } else { k.0 })
+            .map(|(&b, k)| if !bool::from(b) { k[1] } else { k[0] })
             .collect();
         let mut vs_ = vec![(VF::ZERO, FE::ZERO); exp];
         let sum = ggm_prime::<VF, FE, (VF, FE)>(

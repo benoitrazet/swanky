@@ -10,11 +10,11 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, List, Optional
 
-import click
 import rich
 import rich.panel
 import rich.syntax
 import rich.text
+import rich_click as click
 import toml
 import tree_sitter
 
@@ -158,20 +158,14 @@ def workspace_members_are_defined_in_workspace(ctx: click.Context) -> LintResult
 
 
 MISNAMED_CRATES = {
-    "bristol-fashion",
     "diet-mac-and-cheese",
     "humidor",
     "inferno",
-    "keyed_arena",
+    "fancy-analyzer",
+    "fancy-circuits",
     "fancy-garbling",
-    "mac-n-cheese-compiler",
-    "mac-n-cheese-event-log",
-    "mac-n-cheese-inspector",
-    "mac-n-cheese-ir",
-    "mac-n-cheese-runner",
-    "mac-n-cheese-sieve-parser",
-    "mac-n-cheese-vole",
-    "mac-n-cheese-wire-map",
+    "fancy-plaintext",
+    "fancy-traits",
     "popsicle",
     "schmivitz",
     "simple-arith-circuit",
@@ -313,16 +307,10 @@ def cargo_deny(ctx: click.Context) -> LintResult:
 
 # As of this writing, these libraries don't require documentation.
 LIBS_NOT_YET_DOCUMENTED = {
-    "edge/bristol-fashion/src/lib.rs",
     "edge/field-fft/src/lib.rs",
     "edge/diet-mac-and-cheese/web-mac-and-cheese/wasm/src/lib.rs",
     "edge/diet-mac-and-cheese/web-mac-and-cheese/websocket/src/lib.rs",
-    "edge/keyed_arena/src/lib.rs",
-    "edge/mac-n-cheese/event-log/src/lib.rs",
-    "edge/mac-n-cheese/ir/src/lib.rs",
-    "edge/mac-n-cheese/sieve-parser/src/lib.rs",
-    "edge/mac-n-cheese/vole/src/lib.rs",
-    "edge/mac-n-cheese/wire-map/src/lib.rs",
+    "edge/sieve-ir-parser/src/lib.rs",
 }
 
 
@@ -343,7 +331,7 @@ _MISSING_DOCS_QUERY = """
 def _tree_sitter_rust_language() -> tree_sitter.Language:
     so_paths = []
     for entry in os.environ["buildInputs"].split():
-        if "tree-sitter-rust-grammar" in entry:
+        if "tree-sitter-rust" in entry:
             so_paths.append(entry)
     if len(so_paths) != 1:
         raise Exception(
@@ -372,7 +360,7 @@ def _contains_deny_missing_docs(code: bytes) -> bool:
         assert _MISSING_DOCS_PARSER is not None
         return (
             len(
-                _MISSING_DOCS_QUERY_OBJ.captures(
+                tree_sitter.QueryCursor(_MISSING_DOCS_QUERY_OBJ).captures(
                     _MISSING_DOCS_PARSER.parse(code).root_node
                 )
             )

@@ -3,17 +3,17 @@ use super::{
     spsvole::{SpsReceiver, SpsSender},
     utils::Powers,
 };
-use generic_array::typenum::Unsigned;
+use hybrid_array::typenum::Unsigned;
 use rand::{
-    Rng, SeedableRng,
-    distributions::{Distribution, Uniform},
+    RngExt, SeedableRng,
+    distr::{Distribution, Uniform},
 };
 use swanky_adversary::{Malicious, SemiHonest};
-use swanky_block::Block;
-use swanky_channel_legacy::AbstractChannel;
+use swanky_channel::Channel;
+use swanky_error::{ErrorKind, Result, WrapErr};
 use swanky_field::{Degree, DegreeModulo, FiniteField, FiniteRing, IsSubFieldOf};
-use swanky_ocelot_error::Error;
 use swanky_rng::SwankyRng;
+use vectoreyes::U8x16;
 
 // LPN parameters used in the protocol. We use three stages, two sets of LPN
 // parameters for setup, and one set of LPN parameters for the extend phase.
@@ -147,14 +147,14 @@ pub struct Sender<T: FiniteField> {
 }
 
 impl<T: FiniteField> Sender<T> {
-    fn send_internal<C: AbstractChannel, V: IsSubFieldOf<T>>(
+    fn send_internal<V: IsSubFieldOf<T>>(
         &mut self,
-        channel: &mut C,
+        channel: &mut Channel,
         params: LpnParams,
         num_saved: usize,
         rng: &mut SwankyRng,
         output: &mut Vec<(V, T)>,
-    ) -> Result<(), Error>
+    ) -> Result<()>
     where
         <T as FiniteField>::PrimeField: IsSubFieldOf<V>,
     {
@@ -197,7 +197,7 @@ impl<T: FiniteField> Sender<T> {
         let out_len = cols - num_saved;
         output.reserve(out_len);
         assert!(rows <= 4_294_967_295); // 2^32 -1
-        let distribution = Uniform::<u32>::from(0..rows.try_into().unwrap());
+        let distribution = Uniform::<u32>::try_from(0..rows.try_into().unwrap()).unwrap();
 
         let mut j = 0;
         let mut value = V::ZERO;
@@ -237,22 +237,23 @@ impl<T: FiniteField> Sender<T> {
     }
 
     /// Initialize the VOLE sender.
-    pub fn init<C: AbstractChannel>(
-        channel: &mut C,
+    pub fn init(
+        channel: &mut Channel,
         mut rng: &mut SwankyRng,
         lpn_setup: LpnParams,
         lpn_extend: LpnParams,
-    ) -> Result<Self, Error> {
+    ) -> Result<Self> {
         let pows: Powers<T> = Default::default();
         let mut base_sender = BaseSender::<T>::init(channel, pows.clone(), rng)?;
         let base_voles_setup: Vec<(T::PrimeField, T)> = base_sender.send(
             channel,
             compute_num_saved::<T>(lpn_setup),
-            &mut SwankyRng::from_rng(&mut rng).expect("random number generation shouldn't fail"),
+            &mut SwankyRng::from_rng(&mut rng),
         )?;
         let spsvole = SpsSender::<T>::init(channel, pows, rng)?;
-        let seed = rng.r#gen::<Block>();
-        let seed = swanky_cointoss::receive(channel, &[seed])?[0];
+        let seed = rng.random::<U8x16>();
+        let seed = swanky_cointoss::receive(channel, &[seed])
+            .wrap_err(ErrorKind::NetworkError, "Unable to receive cointoss")?[0];
         let lpn_rng = SwankyRng::from_seed(seed);
         let mut sender = Self {
             lpn_setup,
@@ -273,12 +274,12 @@ impl<T: FiniteField> Sender<T> {
 
     /// Generate VOLEs. `V` denotes the [`FiniteField`] type to use for the VOLE
     /// value.
-    pub fn send<C: AbstractChannel, V: IsSubFieldOf<T>>(
+    pub fn send<V: IsSubFieldOf<T>>(
         &mut self,
-        channel: &mut C,
+        channel: &mut Channel,
         rng: &mut SwankyRng,
         output: &mut Vec<(V, T)>,
-    ) -> Result<(), Error>
+    ) -> Result<()>
     where
         <T as FiniteField>::PrimeField: IsSubFieldOf<V>,
     {
@@ -292,11 +293,7 @@ impl<T: FiniteField> Sender<T> {
     }
 
     /// Duplicate the sender's state.
-    pub fn duplicate<C: AbstractChannel>(
-        &mut self,
-        channel: &mut C,
-        rng: &mut SwankyRng,
-    ) -> Result<Self, Error> {
+    pub fn duplicate(&mut self, channel: &mut Channel, rng: &mut SwankyRng) -> Result<Self> {
         let mut base_voles: Vec<(T::PrimeField, T)> = Vec::new();
         self.send_internal(
             channel,
@@ -310,7 +307,7 @@ impl<T: FiniteField> Sender<T> {
         debug_assert!(self.base_voles.len() >= compute_num_saved::<T>(self.lpn_extend));
 
         let spsvole = self.spsvole.duplicate(channel, rng)?;
-        let lpn_rng = self.lpn_rng.fork();
+        let lpn_rng = SwankyRng::from_rng(&mut self.lpn_rng);
         Ok(Self {
             lpn_setup: self.lpn_setup,
             lpn_extend: self.lpn_extend,
@@ -333,14 +330,14 @@ pub struct Receiver<T: FiniteField> {
 }
 
 impl<T: FiniteField> Receiver<T> {
-    fn receive_internal<C: AbstractChannel, V: IsSubFieldOf<T>>(
+    fn receive_internal<V: IsSubFieldOf<T>>(
         &mut self,
-        channel: &mut C,
+        channel: &mut Channel,
         params: LpnParams,
         num_saved: usize,
         rng: &mut SwankyRng,
         output: &mut Vec<T>,
-    ) -> Result<(), Error>
+    ) -> Result<()>
     where
         <T as FiniteField>::PrimeField: IsSubFieldOf<V>,
     {
@@ -376,7 +373,7 @@ impl<T: FiniteField> Receiver<T> {
         output.clear();
         output.reserve(cols - num_saved);
         assert!(rows <= 4_294_967_295); // 2^32 -1
-        let distribution = Uniform::<u32>::from(0..rows.try_into().unwrap());
+        let distribution = Uniform::<u32>::try_from(0..rows.try_into().unwrap()).unwrap();
 
         let mut j = 0;
         let mut key = T::ZERO;
@@ -411,13 +408,13 @@ impl<T: FiniteField> Receiver<T> {
     /// Initialize the VOLE receiver.
     ///
     /// When provided as argument it uses a particular `delta`.
-    pub fn init<C: AbstractChannel>(
-        channel: &mut C,
+    pub fn init(
+        channel: &mut Channel,
         rng: &mut SwankyRng,
         lpn_setup: LpnParams,
         lpn_extend: LpnParams,
         delta: Option<T>,
-    ) -> Result<Self, Error> {
+    ) -> Result<Self> {
         let pows: Powers<T> = Default::default();
         let mut base_receiver = if let Some(delta) = delta {
             BaseReceiver::<T>::init_with_picked_delta(channel, pows.clone(), rng, delta)?
@@ -428,8 +425,9 @@ impl<T: FiniteField> Receiver<T> {
             base_receiver.receive(channel, compute_num_saved::<T>(lpn_setup), rng)?;
         let delta = base_receiver.delta();
         let spsvole = SpsReceiver::<T>::init(channel, pows, delta, rng)?;
-        let seed = rng.r#gen::<Block>();
-        let seed = swanky_cointoss::send(channel, &[seed])?[0];
+        let seed = rng.random::<U8x16>();
+        let seed = swanky_cointoss::send(channel, &[seed])
+            .wrap_err(ErrorKind::NetworkError, "Unable to send cointoss")?[0];
         let lpn_rng = SwankyRng::from_seed(seed);
         let mut receiver = Self {
             lpn_setup,
@@ -440,7 +438,7 @@ impl<T: FiniteField> Receiver<T> {
             lpn_rng,
         };
         let mut base_voles_setup = Vec::new();
-        receiver.receive_internal::<_, T::PrimeField>(
+        receiver.receive_internal::<T::PrimeField>(
             channel,
             lpn_setup,
             0,
@@ -458,16 +456,16 @@ impl<T: FiniteField> Receiver<T> {
 
     /// Generate VOLEs. `V` denotes the [`FiniteField`] type to use for the VOLE
     /// value.
-    pub fn receive<C: AbstractChannel, V: IsSubFieldOf<T>>(
+    pub fn receive<V: IsSubFieldOf<T>>(
         &mut self,
-        channel: &mut C,
+        channel: &mut Channel,
         rng: &mut SwankyRng,
         output: &mut Vec<T>,
-    ) -> Result<(), Error>
+    ) -> Result<()>
     where
         T::PrimeField: IsSubFieldOf<V>,
     {
-        self.receive_internal::<_, V>(
+        self.receive_internal::<V>(
             channel,
             self.lpn_extend,
             compute_num_saved::<T>(self.lpn_extend),
@@ -477,16 +475,16 @@ impl<T: FiniteField> Receiver<T> {
     }
 
     /// Duplicate the receiver's state.
-    pub fn duplicate<C: AbstractChannel, SFE: IsSubFieldOf<T>>(
+    pub fn duplicate<SFE: IsSubFieldOf<T>>(
         &mut self,
-        channel: &mut C,
+        channel: &mut Channel,
         rng: &mut SwankyRng,
-    ) -> Result<Self, Error>
+    ) -> Result<Self>
     where
         T::PrimeField: IsSubFieldOf<SFE>,
     {
         let mut base_voles = Vec::new();
-        self.receive_internal::<_, T::PrimeField>(
+        self.receive_internal::<T::PrimeField>(
             channel,
             self.lpn_setup,
             compute_num_saved::<T>(self.lpn_setup),
@@ -498,7 +496,7 @@ impl<T: FiniteField> Receiver<T> {
         debug_assert!(self.base_voles.len() >= compute_num_saved::<T>(self.lpn_extend));
 
         let spsvole = self.spsvole.duplicate(channel, rng)?;
-        let lpn_rng = self.lpn_rng.fork();
+        let lpn_rng = SwankyRng::from_rng(&mut self.lpn_rng);
         Ok(Self {
             lpn_setup: self.lpn_setup,
             lpn_extend: self.lpn_extend,
@@ -518,11 +516,7 @@ impl<FF: FiniteField> Malicious for Receiver<FF> {}
 #[cfg(test)]
 mod tests {
     use super::{LPN_EXTEND_SMALL, LPN_SETUP_SMALL, Receiver, Sender};
-    use std::{
-        io::{BufReader, BufWriter},
-        os::unix::net::UnixStream,
-    };
-    use swanky_channel_legacy::Channel;
+    use swanky_channel::local::local_channel_pair;
     use swanky_field::{FiniteField, IsSubFieldOf};
     use swanky_field_binary::{F2, F40b, F128b};
     use swanky_field_f61p::F61p;
@@ -532,33 +526,27 @@ mod tests {
     where
         <T as FiniteField>::PrimeField: IsSubFieldOf<V>,
     {
-        let (sender, receiver) = UnixStream::pair().unwrap();
-        let handle = std::thread::spawn(move || {
-            let mut rng = SwankyRng::new();
-            let reader = BufReader::new(sender.try_clone().unwrap());
-            let writer = BufWriter::new(sender);
-            let mut channel = Channel::new(reader, writer);
-            let mut vole =
-                Sender::init(&mut channel, &mut rng, LPN_SETUP_SMALL, LPN_EXTEND_SMALL).unwrap();
-            let mut out: Vec<(V, T)> = Vec::new();
-            vole.send(&mut channel, &mut rng, &mut out).unwrap();
-            out
-        });
-        let mut rng = SwankyRng::new();
-        let reader = BufReader::new(receiver.try_clone().unwrap());
-        let writer = BufWriter::new(receiver);
-        let mut channel = Channel::new(reader, writer);
-        let mut vole = Receiver::init(
-            &mut channel,
-            &mut rng,
-            LPN_SETUP_SMALL,
-            LPN_EXTEND_SMALL,
-            None,
+        let (uws, (vole, vs)) = local_channel_pair(
+            |c| {
+                let mut rng = SwankyRng::new();
+                let mut vole =
+                    Sender::init(c, &mut rng, LPN_SETUP_SMALL, LPN_EXTEND_SMALL).unwrap();
+                let mut out: Vec<(V, T)> = Vec::new();
+                vole.send(c, &mut rng, &mut out).unwrap();
+                Ok(out)
+            },
+            |c| {
+                let mut rng = SwankyRng::new();
+                let mut vole =
+                    Receiver::init(c, &mut rng, LPN_SETUP_SMALL, LPN_EXTEND_SMALL, None).unwrap();
+
+                let mut out: Vec<T> = Vec::new();
+                vole.receive(c, &mut rng, &mut out).unwrap();
+                Ok((vole, out))
+            },
         )
         .unwrap();
-        let mut vs: Vec<T> = Vec::new();
-        vole.receive(&mut channel, &mut rng, &mut vs).unwrap();
-        let uws = handle.join().unwrap();
+
         for i in 0..uws.len() {
             assert_eq!(uws[i].1, uws[i].0 * vole.delta() + vs[i]);
             assert_ne!(uws[i].1, T::ZERO);
@@ -569,54 +557,42 @@ mod tests {
     where
         <T as FiniteField>::PrimeField: IsSubFieldOf<V>,
     {
-        let (sender, receiver) = UnixStream::pair().unwrap();
-        let handle = std::thread::spawn(move || {
-            let mut rng = SwankyRng::new();
-            let reader = BufReader::new(sender.try_clone().unwrap());
-            let writer = BufWriter::new(sender);
-            let mut channel = Channel::new(reader, writer);
-            let mut vole =
-                Sender::init(&mut channel, &mut rng, LPN_SETUP_SMALL, LPN_EXTEND_SMALL).unwrap();
-            let mut uws: Vec<(V, T)> = Vec::new();
-            vole.send(&mut channel, &mut rng, &mut uws).unwrap();
-            let mut vole2 = vole.duplicate(&mut channel, &mut rng).unwrap();
-            let mut uws2 = Vec::new();
-            vole2.send(&mut channel, &mut rng, &mut uws2).unwrap();
-            let mut uws3 = Vec::new();
-            vole.send(&mut channel, &mut rng, &mut uws3).unwrap();
-            assert_ne!(uws2, uws3);
-            uws.extend(uws2);
-            uws.extend(uws3);
-            uws
-        });
-        let mut rng = SwankyRng::new();
-        let reader = BufReader::new(receiver.try_clone().unwrap());
-        let writer = BufWriter::new(receiver);
-        let mut channel = Channel::new(reader, writer);
-        let mut vole = Receiver::init(
-            &mut channel,
-            &mut rng,
-            LPN_SETUP_SMALL,
-            LPN_EXTEND_SMALL,
-            None,
+        let (uws, (vole, vs)) = local_channel_pair(
+            |c| {
+                let mut rng = SwankyRng::new();
+                let mut vole =
+                    Sender::init(c, &mut rng, LPN_SETUP_SMALL, LPN_EXTEND_SMALL).unwrap();
+                let mut uws: Vec<(V, T)> = Vec::new();
+                vole.send(c, &mut rng, &mut uws).unwrap();
+                let mut vole2 = vole.duplicate(c, &mut rng).unwrap();
+                let mut uws2 = Vec::new();
+                vole2.send(c, &mut rng, &mut uws2).unwrap();
+                let mut uws3 = Vec::new();
+                vole.send(c, &mut rng, &mut uws3).unwrap();
+                assert_ne!(uws2, uws3);
+                uws.extend(uws2);
+                uws.extend(uws3);
+                Ok(uws)
+            },
+            |c| {
+                let mut rng = SwankyRng::new();
+                let mut vole =
+                    Receiver::init(c, &mut rng, LPN_SETUP_SMALL, LPN_EXTEND_SMALL, None).unwrap();
+                let mut vs: Vec<T> = Vec::new();
+                vole.receive(c, &mut rng, &mut vs).unwrap();
+                let mut vole2 = vole.duplicate(c, &mut rng).unwrap();
+                let mut vs2 = Vec::new();
+                vole2.receive(c, &mut rng, &mut vs2).unwrap();
+                let mut vs3 = Vec::new();
+                vole.receive(c, &mut rng, &mut vs3).unwrap();
+                assert_ne!(vs2, vs3);
+                vs.extend(vs2);
+                vs.extend(vs3);
+                Ok((vole, vs))
+            },
         )
         .unwrap();
-        let mut vs: Vec<T> = Vec::new();
-        vole.receive::<_, V>(&mut channel, &mut rng, &mut vs)
-            .unwrap();
-        let mut vole2 = vole.duplicate::<_, V>(&mut channel, &mut rng).unwrap();
-        let mut vs2 = Vec::new();
-        vole2
-            .receive::<_, V>(&mut channel, &mut rng, &mut vs2)
-            .unwrap();
-        let mut vs3 = Vec::new();
-        vole.receive::<_, V>(&mut channel, &mut rng, &mut vs3)
-            .unwrap();
-        assert_ne!(vs2, vs3);
-        vs.extend(vs2);
-        vs.extend(vs3);
 
-        let uws = handle.join().unwrap();
         for i in 0..uws.len() {
             assert_eq!(uws[i].1, uws[i].0 * vole.delta() + vs[i]);
         }

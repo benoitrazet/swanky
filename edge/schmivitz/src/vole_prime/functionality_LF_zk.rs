@@ -4,18 +4,24 @@ use std::num::FpCategory;
 
 use swanky_field::PrimeFiniteField;
 
+use crate::vole_prime::commitment::Decom;
+use crate::vole_prime::commitment::Keys;
+use crate::vole_prime::commitment::Pdecom;
 use crate::{
-    vole::crypto_primitives::{Com, H1, IV}, vole_prime::{
-        consistency_check::{compute_Delta_Chall, compute_Hv_Chall}, convert_to_vole::Corrections, crypto_primitives::h1, functionality::{
+    vole_prime::crypto_primitives::{Com, H1, IV},
+    vole_prime::{
+        consistency_check::{compute_Delta_Chall, compute_Hv_Chall},
+        convert_to_vole::Corrections,
+        crypto_primitives::h1,
+        functionality::{
             P1, P2, VoleProver, VoleVerifier, prover_p1, prover_p2, prover_p3, verifier,
-        }, functionality_LF::{
+        },
+        functionality_LF::{
             P1_LF, P2_LF, VoleProver_LF, VoleVerifier_LF, prover_LF_p1, prover_LF_p2, verifier_LF,
-        }, reed_solomon::reed_solomon_encode,
+        },
+        reed_solomon::reed_solomon_encode,
     },
 };
-use crate::vole::all_but_one_vc::Keys;
-use crate::vole::all_but_one_vc::Decom;
-use crate::vole::all_but_one_vc::Pdecom;
 
 pub(crate) struct ZK_PROVER<Fp: PrimeFiniteField> {
     pub(crate) com: Com,
@@ -205,7 +211,8 @@ pub(crate) fn zk_prover<Fp: PrimeFiniteField + swanky_field_fft::FieldForFFT<2>>
         a_tilde_0.len() + a_tilde_deg_minus_1.len() + a_tilde_j.len()
     );
 
-    let delta_prime: Vec<Fp> = compute_Delta_Chall(a_tilde.clone(), H1::from_bytes(&[0; 32]), 1, d0);
+    let delta_prime: Vec<Fp> =
+        compute_Delta_Chall(a_tilde.clone(), H1::from_bytes(&[0; 32]), 1, d0);
 
     let p2_LF = prover_LF_p2(
         U1,
@@ -317,7 +324,10 @@ pub(crate) fn zk_verifier<Fp: PrimeFiniteField + swanky_field_fft::FieldForFFT<2
 
     let ret = verifier_LF(proof_LF, iv, ell_hat, tau, n0, d0, d1, t0, nc, kc);
 
-    let VoleVerifier_LF { ref is_verifier, S_LF: _ } = ret;
+    let VoleVerifier_LF {
+        ref is_verifier,
+        S_LF: _,
+    } = ret;
 
     if *is_verifier == false {
         return false;
@@ -376,23 +386,25 @@ pub(crate) fn zk_verifier<Fp: PrimeFiniteField + swanky_field_fft::FieldForFFT<2
 mod test {
 
     use std::sync::Once;
-use std::time::Instant;
+    use std::time::Instant;
 
     use swanky_field::{FiniteField, PrimeFiniteField};
-    use swanky_field_ff_primes::{Frs127p, F128p, F256p, F32p, F384p, F400p, F61p, F64p};
+    use swanky_field_ff_primes::{
+        F32p, F61p, F64p, F128p, F400p, Frs127p, Frs256p as F256p, Frs384p as F384p,
+    };
 
     use crate::proof;
-    use crate::vole_prime::functionality_LF::{create_vole_LF_verifier, VoleProver_LF};
-    use crate::vole_prime::functionality_LF_zk::{zk_prover, zk_verifier, ZK_PROVER};
+    use crate::vole_prime::functionality_LF::{VoleProver_LF, create_vole_LF_verifier};
+    use crate::vole_prime::functionality_LF_zk::{ZK_PROVER, zk_prover, zk_verifier};
     use crate::vole_prime::{
         self,
         commit_reconstruct::get_prime_ell_hat_len,
         // parameters::{KC, NC, D0, D1, N0, N1, T0, T1, TAU}
     };
 
-    use crate::parameters::{D0, D1, KC, MAX_DEG, N0, N1, NC, T0, TAU};
+    use crate::vole_prime::parameters::{D0, D1, KC, MAX_DEG, N0, N1, NC, T0, TAU};
 
-    use crate::vole::crypto_primitives::IV;
+    use crate::vole_prime::crypto_primitives::IV;
 
     static INIT: Once = Once::new();
     fn init_logger() {
@@ -408,10 +420,9 @@ use std::time::Instant;
         Fp: FiniteField + PrimeFiniteField + swanky_field_fft::FieldForFFT<2>,
         <Fp as TryFrom<u128>>::Error: std::fmt::Debug,
     {
-
         // if log-level `RUST_LOG` not already set, then set to info
         init_logger();
-        
+
         let r: IV = [0x01; 16];
         let iv: IV = [0x01; 16];
         let deg = MAX_DEG;

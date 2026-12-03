@@ -1,7 +1,7 @@
 use swanky_field::PrimeFiniteField;
 
 // use crate::prime::parameters::MAX_LIMBS_SUPPORTED;
-use crate::parameters::MAX_LIMBS_SUPPORTED;
+use crate::vole_prime::parameters::MAX_LIMBS_SUPPORTED;
 
 pub(crate) fn fp_a_gt_fp_b<Fp: PrimeFiniteField>(a: Fp, b: Fp) -> bool {
     let a_bit_vec = a.bit_decomposition().to_vec();
@@ -45,8 +45,10 @@ stupid test cases
 mod test {
     use std::sync::Once;
 
-use swanky_field::{FiniteField, PrimeFiniteField};
-    use swanky_field_ff_primes::{Frs127p, F128p, F256p, F32p, F384p, F400p, F61p, F64p};
+    use swanky_field::{FiniteField, PrimeFiniteField};
+    use swanky_field_ff_primes::{
+        F32p, F61p, F64p, F128p, F400p, Frs127p, Frs256p as F256p, Frs384p as F384p,
+    };
 
     use crate::vole_prime::utils::{fp_a_gt_fp_b, fp_to_u64arr, get_vec_u8_bit};
 
@@ -61,7 +63,6 @@ use swanky_field::{FiniteField, PrimeFiniteField};
 
     #[test]
     fn test_get_bit() {
-
         // if log-level `RUST_LOG` not already set, then set to info
         init_logger();
 
@@ -72,7 +73,6 @@ use swanky_field::{FiniteField, PrimeFiniteField};
 
     #[test]
     fn test_fp_to_u64arr_fp128() {
-
         // if log-level `RUST_LOG` not already set, then set to info
         init_logger();
 
@@ -90,7 +90,6 @@ use swanky_field::{FiniteField, PrimeFiniteField};
         Fp: FiniteField + PrimeFiniteField + swanky_field_fft::FieldForFFT<2>,
         <Fp as TryFrom<u128>>::Error: std::fmt::Debug,
     {
-
         // if log-level `RUST_LOG` not already set, then set to info
         init_logger();
 

@@ -1,36 +1,25 @@
 //! Structs and functions for creating, streaming, and evaluating garbled circuits.
 
-mod binary_and;
 mod evaluator;
 mod garbler;
-mod security_warning;
 
 pub use crate::garble::{evaluator::Evaluator, garbler::Garbler};
-pub use binary_and::BinaryWireLabel;
 
 #[cfg(test)]
 mod helpers {
-    use rand::{Rng, thread_rng};
+    use rand::rng;
 
-    use crate::{
-        CircuitInputMapper, Flatten,
-        dummy::{Dummy, DummyVal},
-    };
+    use fancy_plaintext::{Dummy, DummyVal};
+    use fancy_traits::{CircuitInputMapper, CircuitOutputMapper};
+    use swanky_field_binary::F2;
 
-    pub(crate) fn plaintext<C: CircuitInputMapper<Dummy>>(
+    pub(crate) fn plaintext<C: CircuitInputMapper<Dummy> + CircuitOutputMapper<Dummy>>(
         circuit: &C,
-    ) -> (Vec<u16>, Vec<u16>, Vec<u16>) {
-        let mut rng = thread_rng();
+    ) -> (Vec<F2>, Vec<F2>) {
+        let mut rng = rng();
 
-        let moduli = (0..<C as CircuitInputMapper<Dummy>>::ninputs(circuit))
-            .map(|i| <C as CircuitInputMapper<Dummy>>::modulus(circuit, i))
-            .collect::<Vec<_>>();
-        let inputs = moduli
-            .iter()
-            .map(|q| {
-                let x = rng.r#gen::<u16>() % q;
-                DummyVal::new(x, *q)
-            })
+        let inputs = (0..<C as CircuitInputMapper<Dummy>>::ninputs(circuit))
+            .map(|_| DummyVal::rand(&mut rng))
             .collect::<Vec<_>>();
         let plaintext = inputs.iter().map(|x| x.val()).collect::<Vec<_>>();
 
@@ -39,155 +28,82 @@ mod helpers {
             <C as CircuitInputMapper<Dummy>>::map(circuit, inputs),
         )
         .unwrap();
-        let expected = expected
-            .flatten()
+        let expected = C::flatten(expected)
             .iter()
             .map(|x| x.val())
             .collect::<Vec<_>>();
 
-        (plaintext, moduli, expected)
+        (plaintext, expected)
     }
 }
 
 #[cfg(test)]
 mod nonstreaming {
-    use crate::{
-        AllWire, Evaluator, Garbler, WireLabel, WireMod2,
-        circuit::{CircuitInputMapper, Flatten},
-        classic::GarbledCircuit,
-        dummy::Dummy,
-        test_circuits::{
-            arithmetic::{
-                TestAddMany, TestAddition, TestCmul, TestConstants, TestMulGate,
-                TestMulGateUnequalMods, TestSubtraction,
-            },
-            binary::TestOrGateFanN,
-            proj::{TestProj, TestProjRand},
-        },
-        util::RngExt,
-    };
-    use rand::thread_rng;
+    use crate::{Evaluator, Garbler, WireLabel, WireMod2, classic::GarbledCircuit};
+    use fancy_circuits::binary::{TestMul, TestOrMany, TestTwosComplement};
+    use fancy_plaintext::Dummy;
+    use fancy_traits::{CircuitInputMapper, CircuitOutputMapper};
+    use swanky_field_binary::F2;
     use swanky_rng::SwankyRng;
 
     // Check that non-streaming evaluation of a circuit execution equals the
     // dummy evaluation of the same function.
     fn garble_test_helper<
-        W: WireLabel,
+        W: WireLabel<F2>,
         Ex: CircuitInputMapper<Dummy>
-            + CircuitInputMapper<Garbler<SwankyRng, W>>
-            + CircuitInputMapper<Evaluator<W>>,
+            + CircuitOutputMapper<Dummy>
+            + CircuitInputMapper<Garbler<W, SwankyRng>>
+            + CircuitOutputMapper<Garbler<W, SwankyRng>>
+            + CircuitInputMapper<Evaluator<W>>
+            + CircuitOutputMapper<Evaluator<W>>,
     >(
         circuit: &Ex,
     ) {
+        let mut rng = SwankyRng::new();
         for _ in 0..16 {
-            let (inputs, _, expected) = super::helpers::plaintext(circuit);
+            let (inputs, expected) = super::helpers::plaintext(circuit);
 
-            let (en, ev, output_mapping) =
-                GarbledCircuit::garble::<W, _, _>(circuit, SwankyRng::new()).unwrap();
+            let (en, ev) = GarbledCircuit::garble(circuit, &mut rng).unwrap();
 
             let xs = en.encode_inputs(&inputs);
-            let wirelabels = ev
-                .eval_to_wirelabels(
+            let decoded = ev
+                .eval(
                     circuit,
                     <Ex as CircuitInputMapper<Evaluator<W>>>::map(circuit, xs),
                 )
                 .unwrap();
-            let decoded = output_mapping.to_outputs(&wirelabels.flatten()).unwrap();
             assert_eq!(decoded, expected);
         }
     }
 
     #[test]
-    fn add() {
-        let q = thread_rng().gen_prime();
-        garble_test_helper::<AllWire, _>(&TestAddition(q));
-    }
-
-    #[test]
-    fn add_many() {
-        let q = thread_rng().gen_prime();
-        garble_test_helper::<AllWire, _>(&TestAddMany(q, 16));
-    }
-
-    #[test]
-    fn or_many() {
-        garble_test_helper::<WireMod2, _>(&TestOrGateFanN(16));
-    }
-
-    #[test]
-    fn sub() {
-        let q = thread_rng().gen_prime();
-        garble_test_helper::<AllWire, _>(&TestSubtraction(q));
-    }
-
-    #[test]
-    fn cmul() {
-        let q = thread_rng().gen_prime();
-        let c = thread_rng().gen_u16() % q;
-        garble_test_helper::<AllWire, _>(&TestCmul(q, c));
-    }
-
-    #[test]
-    fn proj() {
-        let q = thread_rng().gen_prime();
-        garble_test_helper::<AllWire, _>(&TestProj(q));
-    }
-
-    #[test]
-    fn proj_rand() {
-        let q = thread_rng().gen_prime();
-        let tab = (0..q)
-            .map(|_| thread_rng().gen_u16() % q)
-            .collect::<Vec<_>>();
-
-        garble_test_helper::<AllWire, _>(&TestProjRand(q, tab));
-    }
-
-    #[test]
-    fn arithmetic_half_gate() {
-        let q = thread_rng().gen_prime();
-        garble_test_helper::<AllWire, _>(&TestMulGate(q));
-    }
-
-    #[test]
-    fn half_gate_unequal_mods() {
-        let q = thread_rng().gen_prime();
-        // Lower modulus is capped at 8.
-        let p = 2 + thread_rng().gen_prime() % 6;
-        garble_test_helper::<AllWire, _>(&TestMulGateUnequalMods([q, p]));
-    }
-
-    #[test]
-    fn constants() {
-        let q = thread_rng().gen_modulus();
-        let c = thread_rng().gen_u16() % q;
-        garble_test_helper::<AllWire, _>(&TestConstants(q, c));
+    fn non_streaming_garbled_circuits_work() {
+        garble_test_helper::<WireMod2, _>(&TestOrMany(16));
+        garble_test_helper::<WireMod2, _>(&TestMul::<16, 32>::default());
+        garble_test_helper::<WireMod2, _>(&TestTwosComplement::<16>);
     }
 }
 
 #[cfg(test)]
 mod streaming {
-    use crate::circuit::{Circuit, Flatten};
-    use crate::circuits::arithmetic::{Constant, Multiplication, ReLU};
-    use crate::test_circuits::arithmetic::{TestAddition, TestCmul, TestMulGate, TestSubtraction};
-    use crate::test_circuits::proj::TestProj;
-    use crate::{
-        AllWire, Evaluator, FancyEncode, Garbler, WireLabel, circuit::CircuitInputMapper,
-        dummy::Dummy, util::RngExt,
-    };
-    use crate::{CrtBundle, CrtGadgets, FancyArithmetic, FancyOutput, FancyProj};
-    use rand::thread_rng;
-    use swanky_channel::Channel;
-    use swanky_error::Result;
+    use crate::{Evaluator, Garbler, WireLabel, WireMod2};
+    use fancy_circuits::binary::{TestMul, TestOrMany, TestTwosComplement};
+    use fancy_plaintext::Dummy;
+    use fancy_traits::{CircuitInputMapper, CircuitOutputMapper};
+    use fancy_traits::{FancyEncode, FancyOutput, FancyReceive};
+    use swanky_field_binary::F2;
     use swanky_rng::SwankyRng;
 
     // Check that streaming evaluation of a circuit execution equals the dummy
     // evaluation of the same function.
     fn streaming_test_helper<
-        W: WireLabel + Send,
+        W: WireLabel<F2> + Send,
         Ex: CircuitInputMapper<Dummy>
-            + CircuitInputMapper<Garbler<SwankyRng, W>>
+            + CircuitOutputMapper<Dummy>
+            + CircuitInputMapper<Garbler<W, SwankyRng>>
+            + CircuitOutputMapper<Garbler<W, SwankyRng>>
             + CircuitInputMapper<Evaluator<W>>
+            + CircuitOutputMapper<Evaluator<W>>
             + Send
             + Sync,
     >(
@@ -195,29 +111,37 @@ mod streaming {
     ) {
         let rng = SwankyRng::new();
 
-        let (inputs, moduli, expected) = super::helpers::plaintext(circuit);
+        let (inputs, expected) = super::helpers::plaintext(circuit);
 
+        let mut gb = Garbler::new(rng);
+        let mut ev = Evaluator::new();
         let (_, result) = swanky_channel::local::local_channel_pair(
             |channel| {
-                let mut gb = Garbler::new(rng, channel)?;
-                let zeros = gb.encode_many(&inputs, &moduli, channel)?;
+                let zeros = gb.encode_many(&inputs, channel)?;
                 let outputs = circuit.execute(
                     &mut gb,
                     <Ex as CircuitInputMapper<Garbler<_, _>>>::map(circuit, zeros),
                     channel,
                 )?;
-                gb.outputs(&outputs.flatten(), channel)?;
+                gb.outputs(
+                    &<Ex as CircuitOutputMapper<Garbler<_, _>>>::flatten(outputs),
+                    channel,
+                )?;
                 Ok(())
             },
             |channel| {
-                let mut ev = Evaluator::new(channel)?;
-                let wires = ev.receive_many(&moduli, channel)?;
+                let wires = ev.receive_many(inputs.len(), channel)?;
                 let outputs = circuit.execute(
                     &mut ev,
                     <Ex as CircuitInputMapper<Evaluator<_>>>::map(circuit, wires),
                     channel,
                 )?;
-                Ok(ev.outputs(&outputs.flatten(), channel)?.unwrap())
+                Ok(ev
+                    .outputs(
+                        &<Ex as CircuitOutputMapper<Evaluator<_>>>::flatten(outputs),
+                        channel,
+                    )?
+                    .unwrap())
             },
         )
         .unwrap();
@@ -226,99 +150,9 @@ mod streaming {
     }
 
     #[test]
-    fn addition() {
-        let mut rng = thread_rng();
-        for _ in 0..16 {
-            let q = rng.gen_modulus();
-            streaming_test_helper::<AllWire, _>(&TestAddition(q));
-        }
-    }
-
-    #[test]
-    fn subtraction() {
-        let mut rng = thread_rng();
-        for _ in 0..16 {
-            let q = rng.gen_modulus();
-            streaming_test_helper::<AllWire, _>(&TestSubtraction(q));
-        }
-    }
-
-    #[test]
-    fn multiplication() {
-        let mut rng = thread_rng();
-        for _ in 0..16 {
-            let q = rng.gen_modulus();
-            streaming_test_helper::<AllWire, _>(&TestMulGate(q));
-        }
-    }
-
-    #[test]
-    fn cmul() {
-        let mut rng = thread_rng();
-        for _ in 0..16 {
-            let q = rng.gen_modulus();
-            let c = rng.gen_u16() % q;
-            streaming_test_helper::<AllWire, _>(&TestCmul(q, c));
-        }
-    }
-
-    #[test]
-    fn proj() {
-        let mut rng = thread_rng();
-        for _ in 0..16 {
-            let q = rng.gen_modulus();
-            streaming_test_helper::<AllWire, _>(&TestProj(q));
-        }
-    }
-
-    /// Circuit for testing multiple CRT operations.
-    struct TestComplexGadget(pub Vec<u16>, pub usize);
-    impl<F: FancyArithmetic + FancyProj + CrtGadgets> Circuit<F> for TestComplexGadget {
-        type Input = Vec<CrtBundle<F::Item>>;
-        type Output = Vec<CrtBundle<F::Item>>;
-
-        fn execute(
-            &self,
-            backend: &mut F,
-            inputs: Self::Input,
-            channel: &mut Channel,
-        ) -> Result<Self::Output> {
-            let mut outputs = Vec::with_capacity(inputs.len());
-            for x in inputs.iter() {
-                let c = Constant::new(1, x.composite_modulus()).execute(backend, (), channel)?;
-                let y = Multiplication::new().execute(backend, (x, &c), channel)?;
-                let accuracy = "100%";
-                let none_option: Option<&[u16]> = None;
-                let z = ReLU::new().execute(backend, (&y, accuracy, none_option), channel)?;
-                outputs.push(z);
-            }
-            Ok(outputs)
-        }
-    }
-    impl<F: FancyArithmetic + FancyProj + CrtGadgets> CircuitInputMapper<F> for TestComplexGadget {
-        fn map(&self, inputs: Vec<F::Item>) -> Self::Input {
-            assert_eq!(inputs.len(), self.0.len() * self.1);
-            inputs
-                .chunks_exact(self.0.len())
-                .map(|x| CrtBundle::new(x.to_vec()))
-                .collect()
-        }
-
-        fn ninputs(&self) -> usize {
-            self.0.len() * self.1
-        }
-
-        fn modulus(&self, i: usize) -> u16 {
-            self.0[i % self.0.len()]
-        }
-    }
-
-    #[test]
-    fn complex_gadget() {
-        let N = 10;
-        let qs = crate::util::primes_with_width(10);
-        for _ in 0..16 {
-            streaming_test_helper::<AllWire, _>(&TestComplexGadget(qs.clone(), N));
-        }
+    fn streaming_garbled_circuits_work() {
+        streaming_test_helper::<WireMod2, _>(&TestOrMany(16));
+        streaming_test_helper::<WireMod2, _>(&TestMul::<16, 32>::default());
+        streaming_test_helper::<WireMod2, _>(&TestTwosComplement::<16>);
     }
 }

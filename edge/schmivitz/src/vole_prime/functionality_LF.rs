@@ -4,16 +4,22 @@ use std::num::FpCategory;
 
 use swanky_field::PrimeFiniteField;
 
+use crate::vole_prime::commitment::Decom;
+use crate::vole_prime::commitment::Keys;
+use crate::vole_prime::commitment::Pdecom;
 use crate::{
-    vole::crypto_primitives::{Com, H1, IV}, vole_prime::{
-        consistency_check::{compute_Delta_Chall, compute_Hv_Chall}, convert_to_vole::Corrections, crypto_primitives::h1, functionality::{
-            P1, P2, VoleProver, VoleVerifier, prover_p1, prover_p2, prover_p3, verifier, verifier_parallel,
-        }, reed_solomon::reed_solomon_encode,
+    vole_prime::crypto_primitives::{Com, H1, IV},
+    vole_prime::{
+        consistency_check::{compute_Delta_Chall, compute_Hv_Chall},
+        convert_to_vole::Corrections,
+        crypto_primitives::h1,
+        functionality::{
+            P1, P2, VoleProver, VoleVerifier, prover_p1, prover_p2, prover_p3, verifier,
+            verifier_parallel,
+        },
+        reed_solomon::reed_solomon_encode,
     },
 };
-use crate::vole::all_but_one_vc::Keys;
-use crate::vole::all_but_one_vc::Decom;
-use crate::vole::all_but_one_vc::Pdecom;
 
 pub(crate) struct P1_LF<Fp: PrimeFiniteField> {
     pub(crate) p1: P1<Fp>,
@@ -249,7 +255,10 @@ pub(crate) fn verifier_LF<Fp: PrimeFiniteField + swanky_field_fft::FieldForFFT<2
 
     let ret = verifier_parallel(voleprover, iv, 2 * ell_hat, tau, n0, d0, d1, t0, nc, kc);
 
-    let VoleVerifier { ref is_verifier, ref Q } = ret;
+    let VoleVerifier {
+        ref is_verifier,
+        ref Q,
+    } = ret;
 
     debug_assert_eq!(Q.len(), nc);
     debug_assert_eq!(Q[0].len(), 2 * ell_hat);
@@ -427,7 +436,10 @@ mod test {
     use std::time::Instant;
 
     use swanky_field::{FiniteField, PrimeFiniteField};
-    use swanky_field_ff_primes::{F32p, F61p, F64p, F128p, F256p, F384p, F400p, Frs127p, Frs512p, Frs1024p, Frs2048p};
+    use swanky_field_ff_primes::{
+        F32p, F61p, F64p, F128p, F400p, Frs127p, Frs256p as F256p, Frs384p as F384p, Frs512p,
+        Frs1024p, Frs2048p,
+    };
 
     use crate::vole_prime::functionality_LF::create_vole_LF_verifier;
     use crate::vole_prime::{
@@ -436,9 +448,9 @@ mod test {
         // parameters::{KC, NC, D0, D1, N0, N1, T0, T1, TAU}
     };
 
-    use crate::parameters::{D0, D1, KC, N0, NC, T0, TAU};
+    use crate::vole_prime::parameters::{D0, D1, KC, N0, NC, T0, TAU};
 
-    use crate::vole::crypto_primitives::IV;
+    use crate::vole_prime::crypto_primitives::IV;
 
     use super::create_vole_LF_prover;
 
@@ -456,7 +468,6 @@ mod test {
         Fp: FiniteField + PrimeFiniteField + swanky_field_fft::FieldForFFT<2>,
         <Fp as TryFrom<u128>>::Error: std::fmt::Debug,
     {
-
         // if log-level `RUST_LOG` not already set, then set to info
         init_logger();
 

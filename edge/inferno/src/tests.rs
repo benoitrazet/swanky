@@ -2,11 +2,11 @@ use crate::Proof;
 use proptest::prelude::*;
 use simple_arith_circuit::Circuit;
 use std::path::PathBuf;
-use swanky_block::Block;
 use swanky_field::FiniteField;
 use swanky_field::FiniteRing;
 use swanky_field_binary::{F2, F64b};
 use swanky_rng::SwankyRng;
+use vectoreyes::U8x16;
 
 // The number of parties in the MPC
 const N: usize = 16;
@@ -25,8 +25,8 @@ fn test<F: FiniteField>(
     assert!(res.is_ok());
 }
 
-fn any_seed() -> impl Strategy<Value = Block> {
-    any::<u128>().prop_map(Block::from)
+fn any_seed() -> impl Strategy<Value = U8x16> {
+    any::<u128>().prop_map(U8x16::from)
 }
 
 macro_rules! test_circuits {
@@ -35,16 +35,16 @@ macro_rules! test_circuits {
             use super::*;
             use swanky_rng::SwankyRng;
             use rand::SeedableRng;
-            use rand::distributions::{Distribution, Uniform};
+            use rand::distr::{Distribution, Uniform};
 
             proptest! {
                 #[test]
                 fn test_random_circuit(seed in any_seed()) {
                     // SimpleLogger::new().init().unwrap();
                     let mut rng = SwankyRng::from_seed(seed);
-                    let input_range = Uniform::from(2..100);
+                    let input_range = Uniform::try_from(2..100).expect("bounds finite and low < high");
                     let ninputs = input_range.sample(&mut rng);
-                    let gate_range = Uniform::from(101..200);
+                    let gate_range = Uniform::try_from(101..200).expect("bounds finite and low < high");
                     let ngates = gate_range.sample(&mut rng);
                     let (circuit, witness) =
                         simple_arith_circuit::circuitgen::random_zero_circuit::<<$field as FiniteField>::PrimeField, _>(ninputs, ngates, &mut rng)
@@ -58,9 +58,9 @@ macro_rules! test_circuits {
                 fn test_and_circuit(seed in any_seed()) {
                     // SimpleLogger::new().init().unwrap();
                     let mut rng = SwankyRng::from_seed(seed);
-                    let input_range = Uniform::from(2..100);
+                    let input_range = Uniform::try_from(2..100).expect("bounds finite and low < high");
                     let ninputs = input_range.sample(&mut rng);
-                    let gate_range = Uniform::from(101..200);
+                    let gate_range = Uniform::try_from(101..200).expect("bounds finite and low < high");
                     let ngates = gate_range.sample(&mut rng);
                     let (circuit, witness) =
                         simple_arith_circuit::circuitgen::mul_zero_circuit::<<$field as FiniteField>::PrimeField, _>(ninputs, ngates, &mut rng);

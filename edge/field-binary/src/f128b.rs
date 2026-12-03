@@ -1,5 +1,5 @@
 use crate::F2;
-use generic_array::GenericArray;
+use hybrid_array::Array;
 use rand::Rng;
 use std::iter::FromIterator;
 use std::ops::{AddAssign, Mul, MulAssign, SubAssign};
@@ -14,7 +14,7 @@ use vectoreyes::{SimdBase, U8x16};
 #[cfg(test)]
 use swanky_polynomial::Polynomial;
 
-/// An element of the finite field $\textsf{GF}(2^{128})$ reduced over $x^{128} + x^7 + x^2 + x + 1$
+/// An element of the finite field $`\textsf{GF}(2^{128})`$ reduced over $`x^{128} + x^7 + x^2 + x + 1`$.
 #[derive(Debug, Clone, Copy, Hash, Eq)]
 // We use a u128 since Rust will pass it in registers, unlike a __m128i
 pub struct F128b(pub(crate) u128);
@@ -251,8 +251,11 @@ mod move_to_vectoreyes {
 //
 // NOTE This contains no architecture-specific code except what's encapsulated in functions from
 // `vectoreyes` and `move_to_vectoreyes`.
-mod multiplication {
-    use super::move_to_vectoreyes::*;
+//
+// This is `pub(crate)` because `F256b` reuses `clmul`: a carry-less multiply is independent of the
+// polynomial modulus, so the 256-bit version is the same schoolbook product one level up.
+pub(crate) mod multiplication {
+    use super::move_to_vectoreyes::carryless_mul_64bit;
     use vectoreyes::U64x2;
 
     // Algorithm 1 from page 12 of https://is.gd/tOd246
@@ -402,7 +405,7 @@ mod multiplication {
 impl<'a> MulAssign<&'a F128b> for F128b {
     #[inline]
     fn mul_assign(&mut self, rhs: &'a F128b) {
-        use multiplication::*;
+        use multiplication::{clmul, reduce};
         let (hi, lo) = clmul(self.0, rhs.0);
         self.0 = reduce(hi, lo);
     }
@@ -426,16 +429,14 @@ impl FiniteRing for F128b {
 impl CanonicalSerialize for F128b {
     type Serializer = ByteElementSerializer<Self>;
     type Deserializer = ByteElementDeserializer<Self>;
-    type ByteReprLen = generic_array::typenum::U16;
+    type ByteReprLen = hybrid_array::typenum::U16;
     type FromBytesError = BytesDeserializationCannotFail;
 
-    fn from_bytes(
-        bytes: &GenericArray<u8, Self::ByteReprLen>,
-    ) -> Result<Self, Self::FromBytesError> {
+    fn from_bytes(bytes: &Array<u8, Self::ByteReprLen>) -> Result<Self, Self::FromBytesError> {
         Ok(F128b(u128::from_le_bytes(*bytes.as_ref())))
     }
 
-    fn to_bytes(&self) -> GenericArray<u8, Self::ByteReprLen> {
+    fn to_bytes(&self) -> Array<u8, Self::ByteReprLen> {
         self.0.to_le_bytes().into()
     }
 }
@@ -445,11 +446,7 @@ impl FiniteField for F128b {
 
     const GENERATOR: Self = F128b(2);
 
-    type NumberOfBitsInBitDecomposition = generic_array::typenum::U128;
-
-    fn bit_decomposition(&self) -> GenericArray<bool, Self::NumberOfBitsInBitDecomposition> {
-        swanky_field::standard_bit_decomposition(self.0)
-    }
+    type NumberOfBitsInBitDecomposition = hybrid_array::typenum::U128;
 
     fn inverse(&self) -> Self {
         if *self == Self::ZERO {
@@ -486,14 +483,12 @@ impl From<F128b> for U8x16 {
 
 impl IsSubRingOf<F128b> for F2 {}
 impl IsSubFieldOf<F128b> for F2 {
-    type DegreeModulo = generic_array::typenum::U128;
-    fn decompose_superfield(fe: &F128b) -> GenericArray<Self, Self::DegreeModulo> {
-        GenericArray::from_iter(
-            (0..128).map(|shift| F2::try_from(((fe.0 >> shift) & 1) as u8).unwrap()),
-        )
+    type DegreeModulo = hybrid_array::typenum::U128;
+    fn decompose_superfield(fe: &F128b) -> Array<Self, Self::DegreeModulo> {
+        Array::from_iter((0..128).map(|shift| F2::try_from(((fe.0 >> shift) & 1) as u8).unwrap()))
     }
 
-    fn form_superfield(components: &GenericArray<Self, Self::DegreeModulo>) -> F128b {
+    fn form_superfield(components: &Array<Self, Self::DegreeModulo>) -> F128b {
         let mut out = 0;
         for x in components.iter().rev() {
             out <<= 1;
@@ -513,6 +508,7 @@ mod tests {
     use proptest::prelude::*;
     use vectoreyes::U8x16;
     swanky_field_test::test_field!(test_field, F128b, crate::f128b::polynomial_modulus_f128b);
+    swanky_field_test::test_newton_polynomial!(test_newton_polynomial, F128b);
     proptest! {
         #[test]
         fn lsb_works(input in any::<u128>()) {

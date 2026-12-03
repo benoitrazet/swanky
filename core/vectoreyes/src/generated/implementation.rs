@@ -65,7 +65,7 @@ impl subtle::ConditionallySelectable for I8x16 {
         Self::from(out)
     }
 }
-impl rand::distributions::Distribution<I8x16> for rand::distributions::Standard {
+impl rand::distr::Distribution<I8x16> for rand::distr::StandardUniform {
     fn sample<R: rand::prelude::Rng + ?Sized>(&self, rng: &mut R) -> I8x16 {
         let mut out = I8x16::ZERO;
         rng.fill_bytes(bytemuck::bytes_of_mut(&mut out));
@@ -304,15 +304,15 @@ impl SimdBase for I8x16 {
     }
 }
 impl crate::SimdBase8 for I8x16 {
-    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> I8x16\n # ;}\n # impl SomeTraitForDoc for I8x16 {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> I8x16\n # {\n let mut out = [0; 16];\n for (out_lane, src_lane) in out\n     .chunks_exact_mut(16)\n     .zip(self.as_array().chunks_exact(16))\n {\n     out_lane[AMOUNT..].copy_from_slice(&src_lane[0..16 - AMOUNT]);\n }\n I8x16::from(out)\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm_slli_si128`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm_slli_si128)\n\n\n * `PSLLDQ xmm, imm8`\n </li>\n </ul>"]
+    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> I8x16\n # ;}\n # impl SomeTraitForDoc for I8x16 {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> I8x16\n # {\n let mut out = [0; 16];\n for (out_lane, src_lane) in out\n     .as_chunks_mut::<16>().0.iter_mut()\n     .zip(self.as_array().as_chunks::<16>().0)\n {\n     out_lane[AMOUNT..].copy_from_slice(&src_lane[0..16 - AMOUNT]);\n }\n I8x16::from(out)\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm_slli_si128`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm_slli_si128)\n\n\n * `PSLLDQ xmm, imm8`\n </li>\n </ul>"]
     #[inline(always)]
     fn shift_bytes_left<const AMOUNT: usize>(&self) -> I8x16 {
-        select_impl_block! { scalar { let mut out = [0; 16]; for (out_lane, src_lane) in out .chunks_exact_mut(16) .zip(self.as_array().chunks_exact(16)) { out_lane[AMOUNT..].copy_from_slice(&src_lane[0..16 - AMOUNT]); } I8x16::from(out) } avx2 { Self( avx2::_mm_slli_si128 ::<AMOUNT>(self.0)) } }
+        select_impl_block! { scalar { let mut out = [0; 16]; for (out_lane, src_lane) in out .as_chunks_mut::<16>().0.iter_mut() .zip(self.as_array().as_chunks::<16>().0) { out_lane[AMOUNT..].copy_from_slice(&src_lane[0..16 - AMOUNT]); } I8x16::from(out) } avx2 { Self( avx2::_mm_slli_si128 ::<AMOUNT>(self.0)) } }
     }
-    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> I8x16\n # ;}\n # impl SomeTraitForDoc for I8x16 {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> I8x16\n # {\n let mut out = [0; 16];\n for (out_lane, src_lane) in out\n     .chunks_exact_mut(16)\n     .zip(self.as_array().chunks_exact(16))\n {\n     out_lane[0..16 - AMOUNT].copy_from_slice(&src_lane[AMOUNT..]);\n }\n I8x16::from(out)\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm_srli_si128`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm_srli_si128)\n\n\n * `PSRLDQ xmm, imm8`\n </li>\n </ul>"]
+    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> I8x16\n # ;}\n # impl SomeTraitForDoc for I8x16 {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> I8x16\n # {\n let mut out = [0; 16];\n for (out_lane, src_lane) in out\n     .as_chunks_mut::<16>().0.iter_mut()\n     .zip(self.as_array().as_chunks::<16>().0)\n {\n     out_lane[0..16 - AMOUNT].copy_from_slice(&src_lane[AMOUNT..]);\n }\n I8x16::from(out)\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm_srli_si128`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm_srli_si128)\n\n\n * `PSRLDQ xmm, imm8`\n </li>\n </ul>"]
     #[inline(always)]
     fn shift_bytes_right<const AMOUNT: usize>(&self) -> I8x16 {
-        select_impl_block! { scalar { let mut out = [0; 16]; for (out_lane, src_lane) in out .chunks_exact_mut(16) .zip(self.as_array().chunks_exact(16)) { out_lane[0..16 - AMOUNT].copy_from_slice(&src_lane[AMOUNT..]); } I8x16::from(out) } avx2 { Self( avx2::_mm_srli_si128 ::<AMOUNT>(self.0)) } }
+        select_impl_block! { scalar { let mut out = [0; 16]; for (out_lane, src_lane) in out .as_chunks_mut::<16>().0.iter_mut() .zip(self.as_array().as_chunks::<16>().0) { out_lane[0..16 - AMOUNT].copy_from_slice(&src_lane[AMOUNT..]); } I8x16::from(out) } avx2 { Self( avx2::_mm_srli_si128 ::<AMOUNT>(self.0)) } }
     }
     #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n # (\n #         &self  ,\n # )  -> u32\n # ;}\n # impl SomeTraitForDoc for I8x16 {\n # fn the_doc_function\n # (\n #         &self  ,\n # )  -> u32\n # {\n let mut out: u32 = 0;\n for (i, value) in self.as_array().iter().copied().enumerate() {\n     out |= u32::from((value as u8) >> 7) << i;\n }\n out\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm_movemask_epi8`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm_movemask_epi8)\n\n\n * `PMOVMSKB r32, xmm`\n </li>\n </ul>"]
     #[inline(always)]
@@ -321,10 +321,10 @@ impl crate::SimdBase8 for I8x16 {
     }
 }
 impl I8x16 {
-    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n # (\n #         &self  ,\n #         order  : U8x16  ,\n # )  -> I8x16\n # ;}\n # impl SomeTraitForDoc for I8x16 {\n # fn the_doc_function\n # (\n #         &self  ,\n #         order  : U8x16  ,\n # )  -> I8x16\n # {\n let mut arr = [0; 16];\n for (lane_dst, (lane_src, order)) in\n     arr.chunks_exact_mut(16).zip(\n         self.as_array().chunks_exact(16)\n         .zip(order.as_array().chunks_exact(16))\n     )\n {\n     for (dst, idx) in lane_dst.iter_mut().zip(order) {\n         let idx = *idx;\n         *dst = if (idx >> 7) == 1 {\n             0\n         } else {\n             lane_src[(idx as usize) % 16]\n         };\n     }\n }\n arr.into()\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm_shuffle_epi8`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm_shuffle_epi8)\n\n\n * `PSHUFB xmm, xmm`\n </li>\n </ul>"]
+    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n # (\n #         &self  ,\n #         order  : U8x16  ,\n # )  -> I8x16\n # ;}\n # impl SomeTraitForDoc for I8x16 {\n # fn the_doc_function\n # (\n #         &self  ,\n #         order  : U8x16  ,\n # )  -> I8x16\n # {\n let mut arr = [0; 16];\n for (lane_dst, (lane_src, order)) in\n     arr.as_chunks_mut::<16>().0.iter_mut().zip(\n         self.as_array().as_chunks::<16>().0.iter()\n         .zip(order.as_array().as_chunks::<16>().0)\n     )\n {\n     for (dst, idx) in lane_dst.iter_mut().zip(order) {\n         let idx = *idx;\n         *dst = if (idx >> 7) == 1 {\n             0\n         } else {\n             lane_src[(idx as usize) % 16]\n         };\n     }\n }\n arr.into()\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm_shuffle_epi8`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm_shuffle_epi8)\n\n\n * `PSHUFB xmm, xmm`\n </li>\n </ul>"]
     #[inline(always)]
     pub fn shuffle(&self, order: U8x16) -> I8x16 {
-        select_impl_block! { scalar { let mut arr = [0; 16]; for (lane_dst, (lane_src, order)) in arr.chunks_exact_mut(16).zip( self.as_array().chunks_exact(16) .zip(order.as_array().chunks_exact(16)) ) { for (dst, idx) in lane_dst.iter_mut().zip(order) { let idx = *idx; *dst = if (idx >> 7) == 1 { 0 } else { lane_src[(idx as usize) % 16] }; } } arr.into() } avx2 { Self( avx2::_mm_shuffle_epi8 (self.0, order.0)) } }
+        select_impl_block! { scalar { let mut arr = [0; 16]; for (lane_dst, (lane_src, order)) in arr.as_chunks_mut::<16>().0.iter_mut().zip( self.as_array().as_chunks::<16>().0.iter() .zip(order.as_array().as_chunks::<16>().0) ) { for (dst, idx) in lane_dst.iter_mut().zip(order) { let idx = *idx; *dst = if (idx >> 7) == 1 { 0 } else { lane_src[(idx as usize) % 16] }; } } arr.into() } avx2 { Self( avx2::_mm_shuffle_epi8 (self.0, order.0)) } }
     }
 }
 #[doc = "`[i8; 32]` as a vector."]
@@ -375,7 +375,7 @@ impl subtle::ConditionallySelectable for I8x32 {
         Self::from(out)
     }
 }
-impl rand::distributions::Distribution<I8x32> for rand::distributions::Standard {
+impl rand::distr::Distribution<I8x32> for rand::distr::StandardUniform {
     fn sample<R: rand::prelude::Rng + ?Sized>(&self, rng: &mut R) -> I8x32 {
         let mut out = I8x32::ZERO;
         rng.fill_bytes(bytemuck::bytes_of_mut(&mut out));
@@ -637,15 +637,15 @@ impl SimdBase for I8x32 {
     }
 }
 impl crate::SimdBase8 for I8x32 {
-    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> I8x32\n # ;}\n # impl SomeTraitForDoc for I8x32 {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> I8x32\n # {\n let mut out = [0; 32];\n for (out_lane, src_lane) in out\n     .chunks_exact_mut(16)\n     .zip(self.as_array().chunks_exact(16))\n {\n     out_lane[AMOUNT..].copy_from_slice(&src_lane[0..16 - AMOUNT]);\n }\n I8x32::from(out)\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm256_slli_si256`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm256_slli_si256)\n\n\n * `VPSLLDQ ymm, ymm, imm8`\n </li>\n </ul>"]
+    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> I8x32\n # ;}\n # impl SomeTraitForDoc for I8x32 {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> I8x32\n # {\n let mut out = [0; 32];\n for (out_lane, src_lane) in out\n     .as_chunks_mut::<16>().0.iter_mut()\n     .zip(self.as_array().as_chunks::<16>().0)\n {\n     out_lane[AMOUNT..].copy_from_slice(&src_lane[0..16 - AMOUNT]);\n }\n I8x32::from(out)\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm256_slli_si256`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm256_slli_si256)\n\n\n * `VPSLLDQ ymm, ymm, imm8`\n </li>\n </ul>"]
     #[inline(always)]
     fn shift_bytes_left<const AMOUNT: usize>(&self) -> I8x32 {
-        select_impl_block! { scalar { let mut out = [0; 32]; for (out_lane, src_lane) in out .chunks_exact_mut(16) .zip(self.as_array().chunks_exact(16)) { out_lane[AMOUNT..].copy_from_slice(&src_lane[0..16 - AMOUNT]); } I8x32::from(out) } avx2 { Self( avx2::_mm256_slli_si256 ::<AMOUNT>(self.0)) } }
+        select_impl_block! { scalar { let mut out = [0; 32]; for (out_lane, src_lane) in out .as_chunks_mut::<16>().0.iter_mut() .zip(self.as_array().as_chunks::<16>().0) { out_lane[AMOUNT..].copy_from_slice(&src_lane[0..16 - AMOUNT]); } I8x32::from(out) } avx2 { Self( avx2::_mm256_slli_si256 ::<AMOUNT>(self.0)) } }
     }
-    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> I8x32\n # ;}\n # impl SomeTraitForDoc for I8x32 {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> I8x32\n # {\n let mut out = [0; 32];\n for (out_lane, src_lane) in out\n     .chunks_exact_mut(16)\n     .zip(self.as_array().chunks_exact(16))\n {\n     out_lane[0..16 - AMOUNT].copy_from_slice(&src_lane[AMOUNT..]);\n }\n I8x32::from(out)\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm256_srli_si256`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm256_srli_si256)\n\n\n * `VPSRLDQ ymm, ymm, imm8`\n </li>\n </ul>"]
+    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> I8x32\n # ;}\n # impl SomeTraitForDoc for I8x32 {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> I8x32\n # {\n let mut out = [0; 32];\n for (out_lane, src_lane) in out\n     .as_chunks_mut::<16>().0.iter_mut()\n     .zip(self.as_array().as_chunks::<16>().0)\n {\n     out_lane[0..16 - AMOUNT].copy_from_slice(&src_lane[AMOUNT..]);\n }\n I8x32::from(out)\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm256_srli_si256`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm256_srli_si256)\n\n\n * `VPSRLDQ ymm, ymm, imm8`\n </li>\n </ul>"]
     #[inline(always)]
     fn shift_bytes_right<const AMOUNT: usize>(&self) -> I8x32 {
-        select_impl_block! { scalar { let mut out = [0; 32]; for (out_lane, src_lane) in out .chunks_exact_mut(16) .zip(self.as_array().chunks_exact(16)) { out_lane[0..16 - AMOUNT].copy_from_slice(&src_lane[AMOUNT..]); } I8x32::from(out) } avx2 { Self( avx2::_mm256_srli_si256 ::<AMOUNT>(self.0)) } }
+        select_impl_block! { scalar { let mut out = [0; 32]; for (out_lane, src_lane) in out .as_chunks_mut::<16>().0.iter_mut() .zip(self.as_array().as_chunks::<16>().0) { out_lane[0..16 - AMOUNT].copy_from_slice(&src_lane[AMOUNT..]); } I8x32::from(out) } avx2 { Self( avx2::_mm256_srli_si256 ::<AMOUNT>(self.0)) } }
     }
     #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n # (\n #         &self  ,\n # )  -> u32\n # ;}\n # impl SomeTraitForDoc for I8x32 {\n # fn the_doc_function\n # (\n #         &self  ,\n # )  -> u32\n # {\n let mut out: u32 = 0;\n for (i, value) in self.as_array().iter().copied().enumerate() {\n     out |= u32::from((value as u8) >> 7) << i;\n }\n out\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm256_movemask_epi8`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm256_movemask_epi8)\n\n\n * `VPMOVMSKB r32, ymm`\n </li>\n </ul>"]
     #[inline(always)]
@@ -654,10 +654,10 @@ impl crate::SimdBase8 for I8x32 {
     }
 }
 impl I8x32 {
-    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n # (\n #         &self  ,\n #         order  : U8x32  ,\n # )  -> I8x32\n # ;}\n # impl SomeTraitForDoc for I8x32 {\n # fn the_doc_function\n # (\n #         &self  ,\n #         order  : U8x32  ,\n # )  -> I8x32\n # {\n let mut arr = [0; 32];\n for (lane_dst, (lane_src, order)) in\n     arr.chunks_exact_mut(16).zip(\n         self.as_array().chunks_exact(16)\n         .zip(order.as_array().chunks_exact(16))\n     )\n {\n     for (dst, idx) in lane_dst.iter_mut().zip(order) {\n         let idx = *idx;\n         *dst = if (idx >> 7) == 1 {\n             0\n         } else {\n             lane_src[(idx as usize) % 16]\n         };\n     }\n }\n arr.into()\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm256_shuffle_epi8`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm256_shuffle_epi8)\n\n\n * `VPSHUFB ymm, ymm, ymm`\n </li>\n </ul>"]
+    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n # (\n #         &self  ,\n #         order  : U8x32  ,\n # )  -> I8x32\n # ;}\n # impl SomeTraitForDoc for I8x32 {\n # fn the_doc_function\n # (\n #         &self  ,\n #         order  : U8x32  ,\n # )  -> I8x32\n # {\n let mut arr = [0; 32];\n for (lane_dst, (lane_src, order)) in\n     arr.as_chunks_mut::<16>().0.iter_mut().zip(\n         self.as_array().as_chunks::<16>().0.iter()\n         .zip(order.as_array().as_chunks::<16>().0)\n     )\n {\n     for (dst, idx) in lane_dst.iter_mut().zip(order) {\n         let idx = *idx;\n         *dst = if (idx >> 7) == 1 {\n             0\n         } else {\n             lane_src[(idx as usize) % 16]\n         };\n     }\n }\n arr.into()\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm256_shuffle_epi8`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm256_shuffle_epi8)\n\n\n * `VPSHUFB ymm, ymm, ymm`\n </li>\n </ul>"]
     #[inline(always)]
     pub fn shuffle(&self, order: U8x32) -> I8x32 {
-        select_impl_block! { scalar { let mut arr = [0; 32]; for (lane_dst, (lane_src, order)) in arr.chunks_exact_mut(16).zip( self.as_array().chunks_exact(16) .zip(order.as_array().chunks_exact(16)) ) { for (dst, idx) in lane_dst.iter_mut().zip(order) { let idx = *idx; *dst = if (idx >> 7) == 1 { 0 } else { lane_src[(idx as usize) % 16] }; } } arr.into() } avx2 { Self( avx2::_mm256_shuffle_epi8 (self.0, order.0)) } }
+        select_impl_block! { scalar { let mut arr = [0; 32]; for (lane_dst, (lane_src, order)) in arr.as_chunks_mut::<16>().0.iter_mut().zip( self.as_array().as_chunks::<16>().0.iter() .zip(order.as_array().as_chunks::<16>().0) ) { for (dst, idx) in lane_dst.iter_mut().zip(order) { let idx = *idx; *dst = if (idx >> 7) == 1 { 0 } else { lane_src[(idx as usize) % 16] }; } } arr.into() } avx2 { Self( avx2::_mm256_shuffle_epi8 (self.0, order.0)) } }
     }
 }
 #[doc = "`[i16; 8]` as a vector."]
@@ -708,7 +708,7 @@ impl subtle::ConditionallySelectable for I16x8 {
         Self::from(out)
     }
 }
-impl rand::distributions::Distribution<I16x8> for rand::distributions::Standard {
+impl rand::distr::Distribution<I16x8> for rand::distr::StandardUniform {
     fn sample<R: rand::prelude::Rng + ?Sized>(&self, rng: &mut R) -> I16x8 {
         let mut out = I16x8::ZERO;
         rng.fill_bytes(bytemuck::bytes_of_mut(&mut out));
@@ -1038,7 +1038,7 @@ impl subtle::ConditionallySelectable for I16x16 {
         Self::from(out)
     }
 }
-impl rand::distributions::Distribution<I16x16> for rand::distributions::Standard {
+impl rand::distr::Distribution<I16x16> for rand::distr::StandardUniform {
     fn sample<R: rand::prelude::Rng + ?Sized>(&self, rng: &mut R) -> I16x16 {
         let mut out = I16x16::ZERO;
         rng.fill_bytes(bytemuck::bytes_of_mut(&mut out));
@@ -1381,7 +1381,7 @@ impl subtle::ConditionallySelectable for I32x4 {
         Self::from(out)
     }
 }
-impl rand::distributions::Distribution<I32x4> for rand::distributions::Standard {
+impl rand::distr::Distribution<I32x4> for rand::distr::StandardUniform {
     fn sample<R: rand::prelude::Rng + ?Sized>(&self, rng: &mut R) -> I32x4 {
         let mut out = I32x4::ZERO;
         rng.fill_bytes(bytemuck::bytes_of_mut(&mut out));
@@ -1726,7 +1726,7 @@ impl subtle::ConditionallySelectable for I32x8 {
         Self::from(out)
     }
 }
-impl rand::distributions::Distribution<I32x8> for rand::distributions::Standard {
+impl rand::distr::Distribution<I32x8> for rand::distr::StandardUniform {
     fn sample<R: rand::prelude::Rng + ?Sized>(&self, rng: &mut R) -> I32x8 {
         let mut out = I32x8::ZERO;
         rng.fill_bytes(bytemuck::bytes_of_mut(&mut out));
@@ -2085,7 +2085,7 @@ impl subtle::ConditionallySelectable for I64x2 {
         Self::from(out)
     }
 }
-impl rand::distributions::Distribution<I64x2> for rand::distributions::Standard {
+impl rand::distr::Distribution<I64x2> for rand::distr::StandardUniform {
     fn sample<R: rand::prelude::Rng + ?Sized>(&self, rng: &mut R) -> I64x2 {
         let mut out = I64x2::ZERO;
         rng.fill_bytes(bytemuck::bytes_of_mut(&mut out));
@@ -2413,7 +2413,7 @@ impl subtle::ConditionallySelectable for I64x4 {
         Self::from(out)
     }
 }
-impl rand::distributions::Distribution<I64x4> for rand::distributions::Standard {
+impl rand::distr::Distribution<I64x4> for rand::distr::StandardUniform {
     fn sample<R: rand::prelude::Rng + ?Sized>(&self, rng: &mut R) -> I64x4 {
         let mut out = I64x4::ZERO;
         rng.fill_bytes(bytemuck::bytes_of_mut(&mut out));
@@ -2801,7 +2801,7 @@ impl subtle::ConditionallySelectable for U8x16 {
         Self::from(out)
     }
 }
-impl rand::distributions::Distribution<U8x16> for rand::distributions::Standard {
+impl rand::distr::Distribution<U8x16> for rand::distr::StandardUniform {
     fn sample<R: rand::prelude::Rng + ?Sized>(&self, rng: &mut R) -> U8x16 {
         let mut out = U8x16::ZERO;
         rng.fill_bytes(bytemuck::bytes_of_mut(&mut out));
@@ -3041,15 +3041,15 @@ impl SimdBase for U8x16 {
     }
 }
 impl crate::SimdBase8 for U8x16 {
-    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> U8x16\n # ;}\n # impl SomeTraitForDoc for U8x16 {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> U8x16\n # {\n let mut out = [0; 16];\n for (out_lane, src_lane) in out\n     .chunks_exact_mut(16)\n     .zip(self.as_array().chunks_exact(16))\n {\n     out_lane[AMOUNT..].copy_from_slice(&src_lane[0..16 - AMOUNT]);\n }\n U8x16::from(out)\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm_slli_si128`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm_slli_si128)\n\n\n * `PSLLDQ xmm, imm8`\n </li>\n </ul>"]
+    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> U8x16\n # ;}\n # impl SomeTraitForDoc for U8x16 {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> U8x16\n # {\n let mut out = [0; 16];\n for (out_lane, src_lane) in out\n     .as_chunks_mut::<16>().0.iter_mut()\n     .zip(self.as_array().as_chunks::<16>().0)\n {\n     out_lane[AMOUNT..].copy_from_slice(&src_lane[0..16 - AMOUNT]);\n }\n U8x16::from(out)\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm_slli_si128`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm_slli_si128)\n\n\n * `PSLLDQ xmm, imm8`\n </li>\n </ul>"]
     #[inline(always)]
     fn shift_bytes_left<const AMOUNT: usize>(&self) -> U8x16 {
-        select_impl_block! { scalar { let mut out = [0; 16]; for (out_lane, src_lane) in out .chunks_exact_mut(16) .zip(self.as_array().chunks_exact(16)) { out_lane[AMOUNT..].copy_from_slice(&src_lane[0..16 - AMOUNT]); } U8x16::from(out) } avx2 { Self( avx2::_mm_slli_si128 ::<AMOUNT>(self.0)) } }
+        select_impl_block! { scalar { let mut out = [0; 16]; for (out_lane, src_lane) in out .as_chunks_mut::<16>().0.iter_mut() .zip(self.as_array().as_chunks::<16>().0) { out_lane[AMOUNT..].copy_from_slice(&src_lane[0..16 - AMOUNT]); } U8x16::from(out) } avx2 { Self( avx2::_mm_slli_si128 ::<AMOUNT>(self.0)) } }
     }
-    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> U8x16\n # ;}\n # impl SomeTraitForDoc for U8x16 {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> U8x16\n # {\n let mut out = [0; 16];\n for (out_lane, src_lane) in out\n     .chunks_exact_mut(16)\n     .zip(self.as_array().chunks_exact(16))\n {\n     out_lane[0..16 - AMOUNT].copy_from_slice(&src_lane[AMOUNT..]);\n }\n U8x16::from(out)\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm_srli_si128`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm_srli_si128)\n\n\n * `PSRLDQ xmm, imm8`\n </li>\n </ul>"]
+    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> U8x16\n # ;}\n # impl SomeTraitForDoc for U8x16 {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> U8x16\n # {\n let mut out = [0; 16];\n for (out_lane, src_lane) in out\n     .as_chunks_mut::<16>().0.iter_mut()\n     .zip(self.as_array().as_chunks::<16>().0)\n {\n     out_lane[0..16 - AMOUNT].copy_from_slice(&src_lane[AMOUNT..]);\n }\n U8x16::from(out)\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm_srli_si128`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm_srli_si128)\n\n\n * `PSRLDQ xmm, imm8`\n </li>\n </ul>"]
     #[inline(always)]
     fn shift_bytes_right<const AMOUNT: usize>(&self) -> U8x16 {
-        select_impl_block! { scalar { let mut out = [0; 16]; for (out_lane, src_lane) in out .chunks_exact_mut(16) .zip(self.as_array().chunks_exact(16)) { out_lane[0..16 - AMOUNT].copy_from_slice(&src_lane[AMOUNT..]); } U8x16::from(out) } avx2 { Self( avx2::_mm_srli_si128 ::<AMOUNT>(self.0)) } }
+        select_impl_block! { scalar { let mut out = [0; 16]; for (out_lane, src_lane) in out .as_chunks_mut::<16>().0.iter_mut() .zip(self.as_array().as_chunks::<16>().0) { out_lane[0..16 - AMOUNT].copy_from_slice(&src_lane[AMOUNT..]); } U8x16::from(out) } avx2 { Self( avx2::_mm_srli_si128 ::<AMOUNT>(self.0)) } }
     }
     #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n # (\n #         &self  ,\n # )  -> u32\n # ;}\n # impl SomeTraitForDoc for U8x16 {\n # fn the_doc_function\n # (\n #         &self  ,\n # )  -> u32\n # {\n let mut out: u32 = 0;\n for (i, value) in self.as_array().iter().copied().enumerate() {\n     out |= u32::from((value as u8) >> 7) << i;\n }\n out\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm_movemask_epi8`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm_movemask_epi8)\n\n\n * `PMOVMSKB r32, xmm`\n </li>\n </ul>"]
     #[inline(always)]
@@ -3058,10 +3058,10 @@ impl crate::SimdBase8 for U8x16 {
     }
 }
 impl U8x16 {
-    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n # (\n #         &self  ,\n #         order  : U8x16  ,\n # )  -> U8x16\n # ;}\n # impl SomeTraitForDoc for U8x16 {\n # fn the_doc_function\n # (\n #         &self  ,\n #         order  : U8x16  ,\n # )  -> U8x16\n # {\n let mut arr = [0; 16];\n for (lane_dst, (lane_src, order)) in\n     arr.chunks_exact_mut(16).zip(\n         self.as_array().chunks_exact(16)\n         .zip(order.as_array().chunks_exact(16))\n     )\n {\n     for (dst, idx) in lane_dst.iter_mut().zip(order) {\n         let idx = *idx;\n         *dst = if (idx >> 7) == 1 {\n             0\n         } else {\n             lane_src[(idx as usize) % 16]\n         };\n     }\n }\n arr.into()\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm_shuffle_epi8`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm_shuffle_epi8)\n\n\n * `PSHUFB xmm, xmm`\n </li>\n </ul>"]
+    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n # (\n #         &self  ,\n #         order  : U8x16  ,\n # )  -> U8x16\n # ;}\n # impl SomeTraitForDoc for U8x16 {\n # fn the_doc_function\n # (\n #         &self  ,\n #         order  : U8x16  ,\n # )  -> U8x16\n # {\n let mut arr = [0; 16];\n for (lane_dst, (lane_src, order)) in\n     arr.as_chunks_mut::<16>().0.iter_mut().zip(\n         self.as_array().as_chunks::<16>().0.iter()\n         .zip(order.as_array().as_chunks::<16>().0)\n     )\n {\n     for (dst, idx) in lane_dst.iter_mut().zip(order) {\n         let idx = *idx;\n         *dst = if (idx >> 7) == 1 {\n             0\n         } else {\n             lane_src[(idx as usize) % 16]\n         };\n     }\n }\n arr.into()\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm_shuffle_epi8`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm_shuffle_epi8)\n\n\n * `PSHUFB xmm, xmm`\n </li>\n </ul>"]
     #[inline(always)]
     pub fn shuffle(&self, order: U8x16) -> U8x16 {
-        select_impl_block! { scalar { let mut arr = [0; 16]; for (lane_dst, (lane_src, order)) in arr.chunks_exact_mut(16).zip( self.as_array().chunks_exact(16) .zip(order.as_array().chunks_exact(16)) ) { for (dst, idx) in lane_dst.iter_mut().zip(order) { let idx = *idx; *dst = if (idx >> 7) == 1 { 0 } else { lane_src[(idx as usize) % 16] }; } } arr.into() } avx2 { Self( avx2::_mm_shuffle_epi8 (self.0, order.0)) } }
+        select_impl_block! { scalar { let mut arr = [0; 16]; for (lane_dst, (lane_src, order)) in arr.as_chunks_mut::<16>().0.iter_mut().zip( self.as_array().as_chunks::<16>().0.iter() .zip(order.as_array().as_chunks::<16>().0) ) { for (dst, idx) in lane_dst.iter_mut().zip(order) { let idx = *idx; *dst = if (idx >> 7) == 1 { 0 } else { lane_src[(idx as usize) % 16] }; } } arr.into() } avx2 { Self( avx2::_mm_shuffle_epi8 (self.0, order.0)) } }
     }
 }
 #[doc = "`[u8; 32]` as a vector."]
@@ -3112,7 +3112,7 @@ impl subtle::ConditionallySelectable for U8x32 {
         Self::from(out)
     }
 }
-impl rand::distributions::Distribution<U8x32> for rand::distributions::Standard {
+impl rand::distr::Distribution<U8x32> for rand::distr::StandardUniform {
     fn sample<R: rand::prelude::Rng + ?Sized>(&self, rng: &mut R) -> U8x32 {
         let mut out = U8x32::ZERO;
         rng.fill_bytes(bytemuck::bytes_of_mut(&mut out));
@@ -3375,15 +3375,15 @@ impl SimdBase for U8x32 {
     }
 }
 impl crate::SimdBase8 for U8x32 {
-    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> U8x32\n # ;}\n # impl SomeTraitForDoc for U8x32 {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> U8x32\n # {\n let mut out = [0; 32];\n for (out_lane, src_lane) in out\n     .chunks_exact_mut(16)\n     .zip(self.as_array().chunks_exact(16))\n {\n     out_lane[AMOUNT..].copy_from_slice(&src_lane[0..16 - AMOUNT]);\n }\n U8x32::from(out)\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm256_slli_si256`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm256_slli_si256)\n\n\n * `VPSLLDQ ymm, ymm, imm8`\n </li>\n </ul>"]
+    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> U8x32\n # ;}\n # impl SomeTraitForDoc for U8x32 {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> U8x32\n # {\n let mut out = [0; 32];\n for (out_lane, src_lane) in out\n     .as_chunks_mut::<16>().0.iter_mut()\n     .zip(self.as_array().as_chunks::<16>().0)\n {\n     out_lane[AMOUNT..].copy_from_slice(&src_lane[0..16 - AMOUNT]);\n }\n U8x32::from(out)\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm256_slli_si256`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm256_slli_si256)\n\n\n * `VPSLLDQ ymm, ymm, imm8`\n </li>\n </ul>"]
     #[inline(always)]
     fn shift_bytes_left<const AMOUNT: usize>(&self) -> U8x32 {
-        select_impl_block! { scalar { let mut out = [0; 32]; for (out_lane, src_lane) in out .chunks_exact_mut(16) .zip(self.as_array().chunks_exact(16)) { out_lane[AMOUNT..].copy_from_slice(&src_lane[0..16 - AMOUNT]); } U8x32::from(out) } avx2 { Self( avx2::_mm256_slli_si256 ::<AMOUNT>(self.0)) } }
+        select_impl_block! { scalar { let mut out = [0; 32]; for (out_lane, src_lane) in out .as_chunks_mut::<16>().0.iter_mut() .zip(self.as_array().as_chunks::<16>().0) { out_lane[AMOUNT..].copy_from_slice(&src_lane[0..16 - AMOUNT]); } U8x32::from(out) } avx2 { Self( avx2::_mm256_slli_si256 ::<AMOUNT>(self.0)) } }
     }
-    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> U8x32\n # ;}\n # impl SomeTraitForDoc for U8x32 {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> U8x32\n # {\n let mut out = [0; 32];\n for (out_lane, src_lane) in out\n     .chunks_exact_mut(16)\n     .zip(self.as_array().chunks_exact(16))\n {\n     out_lane[0..16 - AMOUNT].copy_from_slice(&src_lane[AMOUNT..]);\n }\n U8x32::from(out)\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm256_srli_si256`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm256_srli_si256)\n\n\n * `VPSRLDQ ymm, ymm, imm8`\n </li>\n </ul>"]
+    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> U8x32\n # ;}\n # impl SomeTraitForDoc for U8x32 {\n # fn the_doc_function\n #     <\n #             const AMOUNT: usize,\n #     >\n # (\n #         &self  ,\n # )  -> U8x32\n # {\n let mut out = [0; 32];\n for (out_lane, src_lane) in out\n     .as_chunks_mut::<16>().0.iter_mut()\n     .zip(self.as_array().as_chunks::<16>().0)\n {\n     out_lane[0..16 - AMOUNT].copy_from_slice(&src_lane[AMOUNT..]);\n }\n U8x32::from(out)\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm256_srli_si256`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm256_srli_si256)\n\n\n * `VPSRLDQ ymm, ymm, imm8`\n </li>\n </ul>"]
     #[inline(always)]
     fn shift_bytes_right<const AMOUNT: usize>(&self) -> U8x32 {
-        select_impl_block! { scalar { let mut out = [0; 32]; for (out_lane, src_lane) in out .chunks_exact_mut(16) .zip(self.as_array().chunks_exact(16)) { out_lane[0..16 - AMOUNT].copy_from_slice(&src_lane[AMOUNT..]); } U8x32::from(out) } avx2 { Self( avx2::_mm256_srli_si256 ::<AMOUNT>(self.0)) } }
+        select_impl_block! { scalar { let mut out = [0; 32]; for (out_lane, src_lane) in out .as_chunks_mut::<16>().0.iter_mut() .zip(self.as_array().as_chunks::<16>().0) { out_lane[0..16 - AMOUNT].copy_from_slice(&src_lane[AMOUNT..]); } U8x32::from(out) } avx2 { Self( avx2::_mm256_srli_si256 ::<AMOUNT>(self.0)) } }
     }
     #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n # (\n #         &self  ,\n # )  -> u32\n # ;}\n # impl SomeTraitForDoc for U8x32 {\n # fn the_doc_function\n # (\n #         &self  ,\n # )  -> u32\n # {\n let mut out: u32 = 0;\n for (i, value) in self.as_array().iter().copied().enumerate() {\n     out |= u32::from((value as u8) >> 7) << i;\n }\n out\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm256_movemask_epi8`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm256_movemask_epi8)\n\n\n * `VPMOVMSKB r32, ymm`\n </li>\n </ul>"]
     #[inline(always)]
@@ -3392,10 +3392,10 @@ impl crate::SimdBase8 for U8x32 {
     }
 }
 impl U8x32 {
-    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n # (\n #         &self  ,\n #         order  : U8x32  ,\n # )  -> U8x32\n # ;}\n # impl SomeTraitForDoc for U8x32 {\n # fn the_doc_function\n # (\n #         &self  ,\n #         order  : U8x32  ,\n # )  -> U8x32\n # {\n let mut arr = [0; 32];\n for (lane_dst, (lane_src, order)) in\n     arr.chunks_exact_mut(16).zip(\n         self.as_array().chunks_exact(16)\n         .zip(order.as_array().chunks_exact(16))\n     )\n {\n     for (dst, idx) in lane_dst.iter_mut().zip(order) {\n         let idx = *idx;\n         *dst = if (idx >> 7) == 1 {\n             0\n         } else {\n             lane_src[(idx as usize) % 16]\n         };\n     }\n }\n arr.into()\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm256_shuffle_epi8`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm256_shuffle_epi8)\n\n\n * `VPSHUFB ymm, ymm, ymm`\n </li>\n </ul>"]
+    #[doc = "\n # Scalar Equivalent:\n ```\n # use vectoreyes::*;\n # trait SomeTraitForDoc {\n # fn the_doc_function\n # (\n #         &self  ,\n #         order  : U8x32  ,\n # )  -> U8x32\n # ;}\n # impl SomeTraitForDoc for U8x32 {\n # fn the_doc_function\n # (\n #         &self  ,\n #         order  : U8x32  ,\n # )  -> U8x32\n # {\n let mut arr = [0; 32];\n for (lane_dst, (lane_src, order)) in\n     arr.as_chunks_mut::<16>().0.iter_mut().zip(\n         self.as_array().as_chunks::<16>().0.iter()\n         .zip(order.as_array().as_chunks::<16>().0)\n     )\n {\n     for (dst, idx) in lane_dst.iter_mut().zip(order) {\n         let idx = *idx;\n         *dst = if (idx >> 7) == 1 {\n             0\n         } else {\n             lane_src[(idx as usize) % 16]\n         };\n     }\n }\n arr.into()\n # }\n # }\n ```\n # Avx2\n <ul>\n <li>\n\n [**`_mm256_shuffle_epi8`**](https://software.intel.com/sites/landingpage/IntrinsicsGuide/#text=_mm256_shuffle_epi8)\n\n\n * `VPSHUFB ymm, ymm, ymm`\n </li>\n </ul>"]
     #[inline(always)]
     pub fn shuffle(&self, order: U8x32) -> U8x32 {
-        select_impl_block! { scalar { let mut arr = [0; 32]; for (lane_dst, (lane_src, order)) in arr.chunks_exact_mut(16).zip( self.as_array().chunks_exact(16) .zip(order.as_array().chunks_exact(16)) ) { for (dst, idx) in lane_dst.iter_mut().zip(order) { let idx = *idx; *dst = if (idx >> 7) == 1 { 0 } else { lane_src[(idx as usize) % 16] }; } } arr.into() } avx2 { Self( avx2::_mm256_shuffle_epi8 (self.0, order.0)) } }
+        select_impl_block! { scalar { let mut arr = [0; 32]; for (lane_dst, (lane_src, order)) in arr.as_chunks_mut::<16>().0.iter_mut().zip( self.as_array().as_chunks::<16>().0.iter() .zip(order.as_array().as_chunks::<16>().0) ) { for (dst, idx) in lane_dst.iter_mut().zip(order) { let idx = *idx; *dst = if (idx >> 7) == 1 { 0 } else { lane_src[(idx as usize) % 16] }; } } arr.into() } avx2 { Self( avx2::_mm256_shuffle_epi8 (self.0, order.0)) } }
     }
 }
 #[doc = "`[u16; 8]` as a vector."]
@@ -3446,7 +3446,7 @@ impl subtle::ConditionallySelectable for U16x8 {
         Self::from(out)
     }
 }
-impl rand::distributions::Distribution<U16x8> for rand::distributions::Standard {
+impl rand::distr::Distribution<U16x8> for rand::distr::StandardUniform {
     fn sample<R: rand::prelude::Rng + ?Sized>(&self, rng: &mut R) -> U16x8 {
         let mut out = U16x8::ZERO;
         rng.fill_bytes(bytemuck::bytes_of_mut(&mut out));
@@ -3777,7 +3777,7 @@ impl subtle::ConditionallySelectable for U16x16 {
         Self::from(out)
     }
 }
-impl rand::distributions::Distribution<U16x16> for rand::distributions::Standard {
+impl rand::distr::Distribution<U16x16> for rand::distr::StandardUniform {
     fn sample<R: rand::prelude::Rng + ?Sized>(&self, rng: &mut R) -> U16x16 {
         let mut out = U16x16::ZERO;
         rng.fill_bytes(bytemuck::bytes_of_mut(&mut out));
@@ -4121,7 +4121,7 @@ impl subtle::ConditionallySelectable for U32x4 {
         Self::from(out)
     }
 }
-impl rand::distributions::Distribution<U32x4> for rand::distributions::Standard {
+impl rand::distr::Distribution<U32x4> for rand::distr::StandardUniform {
     fn sample<R: rand::prelude::Rng + ?Sized>(&self, rng: &mut R) -> U32x4 {
         let mut out = U32x4::ZERO;
         rng.fill_bytes(bytemuck::bytes_of_mut(&mut out));
@@ -4467,7 +4467,7 @@ impl subtle::ConditionallySelectable for U32x8 {
         Self::from(out)
     }
 }
-impl rand::distributions::Distribution<U32x8> for rand::distributions::Standard {
+impl rand::distr::Distribution<U32x8> for rand::distr::StandardUniform {
     fn sample<R: rand::prelude::Rng + ?Sized>(&self, rng: &mut R) -> U32x8 {
         let mut out = U32x8::ZERO;
         rng.fill_bytes(bytemuck::bytes_of_mut(&mut out));
@@ -4827,7 +4827,7 @@ impl subtle::ConditionallySelectable for U64x2 {
         Self::from(out)
     }
 }
-impl rand::distributions::Distribution<U64x2> for rand::distributions::Standard {
+impl rand::distr::Distribution<U64x2> for rand::distr::StandardUniform {
     fn sample<R: rand::prelude::Rng + ?Sized>(&self, rng: &mut R) -> U64x2 {
         let mut out = U64x2::ZERO;
         rng.fill_bytes(bytemuck::bytes_of_mut(&mut out));
@@ -5156,7 +5156,7 @@ impl subtle::ConditionallySelectable for U64x4 {
         Self::from(out)
     }
 }
-impl rand::distributions::Distribution<U64x4> for rand::distributions::Standard {
+impl rand::distr::Distribution<U64x4> for rand::distr::StandardUniform {
     fn sample<R: rand::prelude::Rng + ?Sized>(&self, rng: &mut R) -> U64x4 {
         let mut out = U64x4::ZERO;
         rng.fill_bytes(bytemuck::bytes_of_mut(&mut out));

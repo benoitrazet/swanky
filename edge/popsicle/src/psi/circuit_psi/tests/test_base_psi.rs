@@ -1,20 +1,25 @@
-//! Testing the Base Psi protocol
+//! Testing the Base PSI protocol.
 #[cfg(test)]
 mod tests {
-    use crate::psi::circuit_psi::{
-        base_psi::{BasePsi, receiver::OpprfReceiver, sender::OpprfSender},
-        tests::{utils::*, *},
-        utils::*,
-        *,
+    use crate::{
+        circuit_psi::{
+            CircuitInputs, PAYLOAD_SIZE, PRIMARY_KEY_SIZE,
+            tests::{
+                DEFAULT_SEED, ELEMENT_MAX, PAYLOAD_MAX, SET_SIZE, TEST_TRIALS,
+                utils::{enum_ids, rand_u8_vec_unique, rand_u128_vec},
+            },
+            utils::int_vec_block512,
+        },
+        psi::circuit_psi::base_psi::{BasePsi, receiver::OpprfReceiver, sender::OpprfSender},
     };
     use fancy_garbling::WireMod2;
-    use swanky_twopac::semihonest::{Evaluator, Garbler};
-
-    use swanky_block::Block512;
-    use swanky_ot_alsz_kos::alsz::{Receiver as OtReceiver, Sender as OtSender};
+    use rand::{RngExt, SeedableRng};
+    use swanky_oprf_kkrt::Block512;
+    use swanky_ot_iknp::IKNP;
+    use swanky_ot_traits::{Receiver, Sender};
     use swanky_rng::SwankyRng;
+    use swanky_twopac::{Evaluator, Garbler};
 
-    // Run Base Psi
     fn psty_base_psi(
         primary_keys: &[Vec<u8>],
         payloads: &[Block512],
@@ -27,8 +32,11 @@ mod tests {
         swanky_channel::local::local_channel_pair(
             |channel| {
                 let mut rng = SwankyRng::seed_from_u64(seed_sx);
-                let mut gb =
-                    Garbler::<SwankyRng, OtSender, WireMod2>::new(channel, rng.fork()).unwrap();
+                let mut gb = Garbler::<WireMod2, IKNP<Sender>, _>::new(
+                    channel,
+                    SwankyRng::from_rng(&mut rng),
+                )
+                .unwrap();
                 Ok(OpprfSender::base_psi(
                     &mut gb,
                     primary_keys,
@@ -39,8 +47,11 @@ mod tests {
             },
             |channel| {
                 let mut rng = SwankyRng::seed_from_u64(seed_rx);
-                let mut ev =
-                    Evaluator::<SwankyRng, OtReceiver, WireMod2>::new(channel, rng.fork()).unwrap();
+                let mut ev = Evaluator::<WireMod2, IKNP<Receiver>, _>::new(
+                    channel,
+                    SwankyRng::from_rng(&mut rng),
+                )
+                .unwrap();
                 Ok(OpprfReceiver::base_psi(
                     &mut ev,
                     primary_keys,
@@ -54,7 +65,6 @@ mod tests {
     }
 
     #[test]
-    // Test that the Base Psi Sender produced no errors
     fn test_psty_base_psi_sender_succeeded_arbitrary_primary_keys() {
         for _ in 0..TEST_TRIALS {
             let mut rng = SwankyRng::new();
@@ -68,8 +78,8 @@ mod tests {
             );
         }
     }
+
     #[test]
-    // Test that the Base Psi Sender produced no errors
     fn test_psty_base_psi_sender_succeeded_arbitrary_payloads() {
         for _ in 0..TEST_TRIALS {
             let mut rng = SwankyRng::new();
@@ -84,23 +94,23 @@ mod tests {
             );
         }
     }
+
     #[test]
-    // Test that the Base Psi Sender produced no errors
     fn test_psty_base_psi_sender_succeeded_arbitrary_seed() {
         for _ in 0..TEST_TRIALS {
             let mut rng = SwankyRng::new();
             let primary_keys = enum_ids(SET_SIZE, 0, PRIMARY_KEY_SIZE);
             let payloads = int_vec_block512(vec![1u128; SET_SIZE], PAYLOAD_SIZE);
             let (result_sender, _) =
-                psty_base_psi(&primary_keys, &payloads, rng.r#gen(), DEFAULT_SEED);
+                psty_base_psi(&primary_keys, &payloads, rng.random(), DEFAULT_SEED);
             assert!(
                 result_sender.is_ok(),
                 "PSTY's Base Psi failed on the sender side"
             );
         }
     }
+
     #[test]
-    // Test that the Base Psi Receiver produced no errors
     fn test_psty_base_psi_receiver_succeeded_arbitrary_primary_keyss() {
         for _ in 0..TEST_TRIALS {
             let mut rng = SwankyRng::new();
@@ -114,8 +124,8 @@ mod tests {
             );
         }
     }
+
     #[test]
-    // Test that the Base Psi Receiver produced no errors
     fn test_psty_base_psi_receiver_succeeded_arbitrary_payloads() {
         for _ in 0..TEST_TRIALS {
             let mut rng = SwankyRng::new();
@@ -130,15 +140,15 @@ mod tests {
             );
         }
     }
+
     #[test]
-    // Test that the Base Psi Receiver produced no errors
     fn test_psty_base_psi_receiver_succeeded_arbitrary_seed() {
         for _ in 0..TEST_TRIALS {
             let mut rng = SwankyRng::new();
             let primary_keys = enum_ids(SET_SIZE, 0, PRIMARY_KEY_SIZE);
             let payloads = int_vec_block512(vec![1u128; SET_SIZE], PAYLOAD_SIZE);
             let (_, result_receiver) =
-                psty_base_psi(&primary_keys, &payloads, DEFAULT_SEED, rng.r#gen());
+                psty_base_psi(&primary_keys, &payloads, DEFAULT_SEED, rng.random());
             assert!(
                 result_receiver.is_ok(),
                 "PSTY's Base Psi failed on the receiver side"

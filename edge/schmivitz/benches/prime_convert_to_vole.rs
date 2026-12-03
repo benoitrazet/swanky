@@ -1,12 +1,12 @@
 use criterion::{
-    criterion_group, criterion_main, measurement::WallTime, BatchSize, BenchmarkGroup,
-    BenchmarkId, Criterion,
+    BatchSize, BenchmarkGroup, BenchmarkId, Criterion, criterion_group, criterion_main,
+    measurement::WallTime,
 };
-use rand::{rngs::StdRng, Rng, SeedableRng};
-use schmivitz::bench_api::{self, Key, IV};
-use schmivitz::parameters::D0;
+use rand::{RngExt, SeedableRng, rngs::StdRng};
+use schmivitz::bench_api::{self, IV, Key};
+use schmivitz::vole_prime::parameters::D0;
 use swanky_field::PrimeFiniteField;
-use swanky_field_ff_primes::{F128p, F256p, F64p};
+use swanky_field_ff_primes::{F64p, F128p, Frs256p as F256p};
 
 /// Witness lengths ℓ (ℓ̂ = ℓ + 3).
 const ELLS: &[usize] = &[1, 1024];
@@ -14,8 +14,8 @@ const ELLS: &[usize] = &[1, 1024];
 /// One tree of depth D0 (2^D0 leaf seeds), as in vole_commit.
 fn convert_case<Fp: PrimeFiniteField>(g: &mut BenchmarkGroup<'_, WallTime>, field: &str) {
     let mut rng = StdRng::seed_from_u64(0xC07E);
-    let iv: IV = rng.r#gen();
-    let seeds: Vec<Key> = (0..1usize << D0).map(|_| rng.r#gen()).collect();
+    let iv: IV = rng.random();
+    let seeds: Vec<Key> = (0..1usize << D0).map(|_| rng.random()).collect();
     for &ell in ELLS {
         let ell_hat = bench_api::prime_ell_hat_len(ell);
         g.bench_with_input(BenchmarkId::new(field, ell), &ell_hat, |b, &eh| {

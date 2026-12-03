@@ -1,53 +1,57 @@
 #![cfg(test)]
 
-use crate::garbler::Garbler;
+use crate::preprocesser::WirePreProcessor;
 use crate::ps::{PartyEvaluator, PartyGarbler};
-use crate::{evaluator::Evaluator, preprocesser::WirePreProcessor};
+use crate::{EvaluatorOffline, EvaluatorOnline, GarblerOffline, GarblerValidator};
 
-use fancy_garbling::circuits::binary::{
-    TestBinaryAddition, TestBinaryMultiplication, TestBinarySubtraction, TestBinaryTwosComplement,
+use fancy_analyzer::CircuitAnalyzer;
+use fancy_circuits::binary::{
+    TestAdd, TestAndMany, TestMul, TestOrMany, TestSub, TestTwosComplement, TestXorMany,
 };
-use fancy_garbling::dummy::DummyVal;
-use fancy_garbling::test_circuits::binary::{
-    TestAndGate, TestAndGateFanN, TestNegateGate, TestOrGateFanN, TestXorGateFanN,
+use fancy_circuits::crypto::aes::Aes128;
+use fancy_circuits::test_circuits::{TestAndGate, TestBinaryConstant, TestNegateGate};
+use fancy_plaintext::{Dummy, DummyVal};
+use fancy_traits::{
+    CircuitInputMapper, CircuitOutputMapper, FancyEncode, FancyOutput, FancyReceive,
 };
-use fancy_garbling::test_circuits::fancy::TestBinaryConstant;
-use fancy_garbling::{
-    CircuitInputMapper, FancyEncode, circuit_analyzer::CircuitAnalyzer, dummy::Dummy,
-};
-use fancy_garbling::{FancyOutput, Flatten};
-use rand::Rng;
+use rand::RngExt;
+use swanky_field_binary::F2;
 use swanky_rng::SwankyRng;
 
 #[test]
 fn test_party_construction_passes() {
     let input_size = 400;
-    let circuit = TestAndGateFanN(input_size);
+    let circuit = TestAndMany(input_size);
     swanky_channel::local::local_channel_pair(
         |c| {
-            let rng = SwankyRng::new();
-            Garbler::new(&circuit, c, rng)
+            let mut rng = SwankyRng::new();
+            GarblerOffline::initialize(&circuit, c, &mut rng)
         },
         |c| {
             let mut rng = SwankyRng::new();
-            Evaluator::new(&circuit, c, &mut rng)
+            EvaluatorOffline::initialize(&circuit, c, &mut rng)
         },
     )
     .unwrap();
 }
 
 fn test_circuit<
+    'a,
     C: CircuitInputMapper<CircuitAnalyzer>
         + CircuitInputMapper<WirePreProcessor<PartyGarbler>>
         + CircuitInputMapper<WirePreProcessor<PartyEvaluator>>
-        + CircuitInputMapper<Garbler<SwankyRng>>
-        + CircuitInputMapper<Evaluator>
+        + CircuitInputMapper<GarblerOffline<'a, C>>
+        + CircuitOutputMapper<GarblerOffline<'a, C>>
+        + CircuitInputMapper<EvaluatorOnline<'a, C>>
+        + CircuitOutputMapper<EvaluatorOnline<'a, C>>
         + CircuitInputMapper<Dummy>
+        + CircuitOutputMapper<Dummy>
+        + CircuitInputMapper<GarblerValidator<'a, C>>
         + Sync,
 >(
     ninputs_gb: usize,
     ninputs_ev: usize,
-    circuit: &C,
+    circuit: &'a C,
 ) {
     assert_eq!(
         ninputs_gb + ninputs_ev,
@@ -55,16 +59,16 @@ fn test_circuit<
     );
 
     let mut rng = SwankyRng::new();
-    let inputs_gb: Vec<u16> = (0..ninputs_gb).map(|_| rng.r#gen::<u16>() % 2).collect();
-    let inputs_ev: Vec<u16> = (0..ninputs_ev).map(|_| rng.r#gen::<u16>() % 2).collect();
+    let inputs_gb: Vec<F2> = (0..ninputs_gb).map(|_| rng.random()).collect();
+    let inputs_ev: Vec<F2> = (0..ninputs_ev).map(|_| rng.random()).collect();
 
     let dummy_inputs_gb = inputs_gb
         .iter()
-        .map(|x| DummyVal::new(*x, 2))
+        .map(|x| DummyVal::new(*x))
         .collect::<Vec<_>>();
     let dummy_inputs_ev = inputs_ev
         .iter()
-        .map(|x| DummyVal::new(*x, 2))
+        .map(|x| DummyVal::new(*x))
         .collect::<Vec<_>>();
 
     let dummy_inputs = [dummy_inputs_gb, dummy_inputs_ev].concat();
@@ -73,43 +77,43 @@ fn test_circuit<
         <C as CircuitInputMapper<Dummy>>::map(circuit, dummy_inputs),
     )
     .unwrap();
-    let expected = expected
-        .flatten()
+    let expected = <C as CircuitOutputMapper<Dummy>>::flatten(expected)
         .into_iter()
         .map(|x| x.val())
         .collect::<Vec<_>>();
 
-    let (outputs_gb, outputs_ev) = swanky_channel::local::local_channel_pair(
+    let (_, outputs) = swanky_channel::local::local_channel_pair(
         |c| {
-            let rng = SwankyRng::new();
-            let mut gb = Garbler::new(circuit, c, rng)?;
-            let mut inputs = gb.encode_many(&inputs_gb, &vec![2; ninputs_gb], c)?;
-            let theirs = gb.receive_many(&vec![2; ninputs_ev], c)?;
-            inputs.extend(theirs);
-            let outputs = circuit.execute(
-                &mut gb,
-                <C as CircuitInputMapper<Garbler<_>>>::map(circuit, inputs),
-                c,
-            )?;
-            gb.outputs(&outputs.flatten(), c)
+            let mut rng = SwankyRng::new();
+            let gb = GarblerOffline::initialize(circuit, c, &mut rng)?;
+            let (outputs, gb) = gb.execute()?;
+            let mut gb = gb.finalize(c)?;
+
+            let mut inputs = gb.encode_many(&inputs_gb, c)?;
+            let their = gb.receive_many(ninputs_ev, c)?;
+            inputs.extend(their);
+            let gb = gb.finalize(c)?;
+            let mut gb = gb.validate(inputs, c)?;
+            let outputs = gb.outputs(&outputs, c)?;
+            assert!(outputs.is_none());
+            Ok(())
         },
         |c| {
             let mut rng = SwankyRng::new();
-            let mut ev = Evaluator::new(circuit, c, &mut rng)?;
-            let mut inputs = ev.receive_many(&vec![2; ninputs_gb], c)?;
-            let mine = ev.encode_many(&inputs_ev, &vec![2; ninputs_ev], c)?;
+            let ev = EvaluatorOffline::initialize(circuit, c, &mut rng)?;
+            let mut ev = ev.finalize(c)?;
+
+            let mut inputs = ev.receive_many(ninputs_gb, c)?;
+            let mine = ev.encode_many(&inputs_ev, c)?;
             inputs.extend(mine);
-            let outputs = circuit.execute(
-                &mut ev,
-                <C as CircuitInputMapper<Evaluator>>::map(circuit, inputs),
-                c,
-            )?;
-            ev.outputs(&outputs.flatten(), c)
+            let (outputs, ev) = ev.execute(inputs)?;
+            let ev = ev.finalize(c)?;
+            let mut ev = ev.validate(c)?;
+            let outputs = ev.outputs(&outputs, c)?;
+            Ok(outputs.expect("evaluator outputs should not be `None`"))
         },
     )
     .unwrap();
-    assert!(outputs_gb.is_none());
-    let outputs = outputs_ev.unwrap();
     assert_eq!(outputs, expected)
 }
 
@@ -151,7 +155,7 @@ fn test_constant_gates() {
 fn test_and_gate_fan_n() {
     let ninputs_gb = 400;
     let ninputs_ev = 400;
-    let circuit = TestAndGateFanN(ninputs_gb + ninputs_ev);
+    let circuit = TestAndMany(ninputs_gb + ninputs_ev);
 
     test_circuit(ninputs_gb, ninputs_ev, &circuit);
 }
@@ -160,7 +164,7 @@ fn test_and_gate_fan_n() {
 fn test_or_gate_fan_n() {
     let ninputs_gb = 400;
     let ninputs_ev = 400;
-    let circuit = TestOrGateFanN(ninputs_gb + ninputs_ev);
+    let circuit = TestOrMany(ninputs_gb + ninputs_ev);
 
     test_circuit(ninputs_gb, ninputs_ev, &circuit);
 }
@@ -169,39 +173,46 @@ fn test_or_gate_fan_n() {
 fn test_xor_gate_fan_n() {
     let ninputs_gb = 400;
     let ninputs_ev = 400;
-    let circuit = TestXorGateFanN(ninputs_gb + ninputs_ev);
+    let circuit = TestXorMany(ninputs_gb + ninputs_ev);
 
     test_circuit(ninputs_gb, ninputs_ev, &circuit);
 }
 
 #[test]
 fn test_binary_addition() {
-    let ninputs = 400;
-    let circuit = TestBinaryAddition(ninputs);
+    const N: usize = 64;
+    let circuit = TestAdd::<N>;
 
-    test_circuit(ninputs, ninputs, &circuit);
+    test_circuit(N, N, &circuit);
 }
 
 #[test]
 fn test_bin_twos_complement() {
-    let ninputs = 64;
-    let circuit = TestBinaryTwosComplement(ninputs);
+    const N: usize = 64;
+    let circuit = TestTwosComplement::<N>;
 
-    test_circuit(ninputs, 0, &circuit);
+    test_circuit(N, 0, &circuit);
 }
 
 #[test]
 fn test_binary_subtraction() {
-    let ninputs = 64;
-    let circuit = TestBinarySubtraction(ninputs);
+    const N: usize = 64;
+    let circuit = TestSub::<N>;
 
-    test_circuit(ninputs, ninputs, &circuit);
+    test_circuit(N, N, &circuit);
 }
 
 #[test]
 fn test_binary_multiplication() {
-    let ninputs = 64;
-    let circuit = TestBinaryMultiplication::new(ninputs);
+    const N: usize = 64;
+    let circuit = TestMul::<N, { 2 * N }>::default();
 
-    test_circuit(ninputs, ninputs, &circuit);
+    test_circuit(N, N, &circuit);
+}
+
+#[test]
+fn test_aes() {
+    let circuit = Aes128::new();
+
+    test_circuit(128, 128, &circuit);
 }

@@ -2,14 +2,14 @@ use std::fmt::Debug;
 use std::hint::black_box;
 
 use criterion::{
-    criterion_group, criterion_main, measurement::WallTime, BatchSize, BenchmarkGroup,
-    BenchmarkId, Criterion,
+    BatchSize, BenchmarkGroup, BenchmarkId, Criterion, criterion_group, criterion_main,
+    measurement::WallTime,
 };
-use rand::{rngs::StdRng, Rng, SeedableRng};
-use schmivitz::bench_api::{self, Key, IV};
-use schmivitz::parameters::TAU;
+use rand::{RngExt, SeedableRng, rngs::StdRng};
+use schmivitz::bench_api::{self, IV, Key};
+use schmivitz::vole_prime::parameters::TAU;
 use swanky_field::PrimeFiniteField;
-use swanky_field_ff_primes::{F128p, F256p, F64p};
+use swanky_field_ff_primes::{F64p, F128p, Frs256p as F256p};
 use swanky_field_fft::FieldForFFT;
 
 /// Witness lengths ℓ for `vole_commit` (ℓ̂ = ℓ + 3). Open and verify don't depend on ℓ.
@@ -22,10 +22,10 @@ where
     <Fp as TryFrom<u128>>::Error: Debug,
 {
     let mut rng = StdRng::seed_from_u64(0x701E);
-    let r: Key = rng.r#gen();
-    let iv: IV = rng.r#gen();
+    let r: Key = rng.random();
+    let iv: IV = rng.random();
     let chall = (0..TAU)
-        .map(|_| Fp::try_from(rng.gen_range(0..1u128 << 31)).expect("encode failed"))
+        .map(|_| Fp::try_from(rng.random_range(0..1u128 << 31)).expect("encode failed"))
         .collect();
     (r, iv, chall)
 }
@@ -113,5 +113,10 @@ fn bench_vole_verify(c: &mut Criterion) {
     g.finish();
 }
 
-criterion_group!(benches, bench_vole_commit, bench_vole_open, bench_vole_verify);
+criterion_group!(
+    benches,
+    bench_vole_commit,
+    bench_vole_open,
+    bench_vole_verify
+);
 criterion_main!(benches);

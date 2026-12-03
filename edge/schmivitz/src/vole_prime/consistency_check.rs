@@ -1,11 +1,11 @@
 #![allow(clippy::needless_range_loop)]
-use crate::vole::crypto_primitives::{Com, H1, H1_LENGTH};
+use crate::vole_prime::crypto_primitives::{Com, H1, H1_LENGTH};
 use crate::vole_prime::{
     all_but_one_vc::chall_fp_vec_to_bytes_vec,
     convert_to_vole::Corrections,
-    crypto_primitives::{h1, prg_compact_to_fp, pPRG},
+    crypto_primitives::{h1, pPRG, prg_compact_to_fp},
 };
-use rand::{rngs::StdRng, Rng, SeedableRng};
+use rand::{RngExt, SeedableRng, rngs::StdRng};
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use swanky_field::PrimeFiniteField;
 
@@ -41,7 +41,7 @@ pub(crate) fn vole_hash<Fp: PrimeFiniteField>(
 //     assert!(H.len() >= 2 * ell_hat);
 //     let hash_0 = &H[..ell_hat];
 //     let hash_1 = &H[ell_hat..2 * ell_hat];
- 
+
 //     // One task per row; each row is read once and feeds both hash outputs.
 //     let per_row: Vec<(Fp, Fp)> = inp[..dim]
 //         .par_iter()
@@ -55,13 +55,12 @@ pub(crate) fn vole_hash<Fp: PrimeFiniteField>(
 //             (a, b)
 //         })
 //         .collect();
- 
+
 //     let mut out: Vec<Fp> = Vec::with_capacity(dim * 2);
 //     out.extend(per_row.iter().map(|pair| pair.0));
 //     out.extend(per_row.iter().map(|pair| pair.1));
 //     out
 // }
-
 
 #[inline(never)]
 pub(crate) fn vole_hash<Fp: PrimeFiniteField>(
@@ -100,7 +99,7 @@ pub(crate) fn compute_Hv_Chall<Fp: PrimeFiniteField>(
     hcom_plus_c_bytes.append(&mut hcom.to_vec());
     hcom_plus_c_bytes.append(&mut C_bytes);
     let hv = *h1(&hcom_plus_c_bytes).as_ref(); */
-    
+
     let byte_len = Fp::ZERO.to_bytes().len();
     let mut hcom_plus_c_bytes = Vec::with_capacity(hcom.len() + C.len() * byte_len);
     hcom_plus_c_bytes.extend_from_slice(&hcom);
@@ -139,7 +138,7 @@ pub(crate) fn compute_Delta_Chall<Fp: PrimeFiniteField>(
     // else (delta_i - j) does not work in the verifiation construction of q
     // NOTE: Even though not using the full Fp, the security still holds as for all NC deltas we will combined use lambda bits of security
     let deltas: Vec<u64> = (0..nc)
-        .map(|_| rng.gen_range(0..(1 << tree_depth) - 1)) // TODO: The tree depth thing seems to be off, replace this function with something more generic
+        .map(|_| rng.random_range(0..(1 << tree_depth) - 1)) // TODO: The tree depth thing seems to be off, replace this function with something more generic
         .collect();
     let mut deltas_fp = Vec::with_capacity(nc);
 
@@ -153,16 +152,19 @@ pub(crate) fn compute_Delta_Chall<Fp: PrimeFiniteField>(
 mod test {
     use std::sync::Once;
 
-use swanky_field::{FiniteField, FiniteRing, PrimeFiniteField};
-    use swanky_field_ff_primes::{Frs127p, F128p, F256p, F32p, F64p};
+    use swanky_field::{FiniteField, FiniteRing, PrimeFiniteField};
+    use swanky_field_ff_primes::{F32p, F64p, F128p, Frs127p, Frs256p as F256p};
 
-    use crate::{vole::crypto_primitives::{H1, H1_LENGTH}, vole_prime::{
-        commit_reconstruct::get_prime_ell_hat_len,
-        consistency_check::{compute_Delta_Chall, compute_Hv_Chall},
-        // parameters::NC
-    }};
+    use crate::{
+        vole_prime::crypto_primitives::{H1, H1_LENGTH},
+        vole_prime::{
+            commit_reconstruct::get_prime_ell_hat_len,
+            consistency_check::{compute_Delta_Chall, compute_Hv_Chall},
+            // parameters::NC
+        },
+    };
 
-    use crate::parameters::NC;
+    use crate::vole_prime::parameters::NC;
 
     use super::vole_hash;
 

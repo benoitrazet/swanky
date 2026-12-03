@@ -1,12 +1,12 @@
 use std::hint::black_box;
 
 use criterion::{
-    criterion_group, criterion_main, measurement::WallTime, BatchSize, BenchmarkGroup,
-    BenchmarkId, Criterion,
+    BatchSize, BenchmarkGroup, BenchmarkId, Criterion, criterion_group, criterion_main,
+    measurement::WallTime,
 };
-use schmivitz::bench_api::{self, Key, IV};
+use schmivitz::bench_api::{self, IV, Key};
 use swanky_field::PrimeFiniteField;
-use swanky_field_ff_primes::{F128p, F256p, F64p};
+use swanky_field_ff_primes::{F64p, F128p, Frs256p as F256p};
 use swanky_field_fft::FieldForFFT;
 
 /// Witness lengths ℓ (ℓ̂ = ℓ + 3).
@@ -80,9 +80,7 @@ fn prover_case<Fp: BenchField>(g: &mut Group<'_>, field: &str) {
     for &ell in ELLS {
         let ell_hat = bench_api::prime_ell_hat_len(ell);
         g.bench_with_input(BenchmarkId::new(field, ell), &ell_hat, |b, &eh| {
-            b.iter(|| {
-                bench_api::create_vole_prover::<Fp>(black_box(R_STD), black_box(IV_STD), eh)
-            })
+            b.iter(|| bench_api::create_vole_prover::<Fp>(black_box(R_STD), black_box(IV_STD), eh))
         });
     }
 }
@@ -137,9 +135,7 @@ fn lf_prover_case<Fp: BenchField>(g: &mut Group<'_>, field: &str) {
     for &ell in ELLS {
         let ell_hat = bench_api::prime_ell_hat_len(ell);
         g.bench_with_input(BenchmarkId::new(field, ell), &ell_hat, |b, &eh| {
-            b.iter(|| {
-                bench_api::create_vole_lf_prover::<Fp>(black_box(R_LF), black_box(IV_LF), eh)
-            })
+            b.iter(|| bench_api::create_vole_lf_prover::<Fp>(black_box(R_LF), black_box(IV_LF), eh))
         });
     }
 }

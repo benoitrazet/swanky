@@ -4,8 +4,9 @@
 //! TODO: this might not be constant-time in all cases.
 
 use crypto_bigint::Uint;
-use generic_array::GenericArray;
+use hybrid_array::Array;
 use rand::Rng;
+use std::io::Error;
 use std::{
     hash::Hash,
     ops::{AddAssign, MulAssign, SubAssign},
@@ -15,7 +16,7 @@ use swanky_field::{BiggerThanModulus, FiniteField, FiniteRing, PrimeFiniteField}
 use swanky_serialization::CanonicalSerialize;
 use swanky_serialization::{SequenceDeserializer, SequenceSerializer};
 
-/// A field element in the prime-order finite field $\textsf{GF}(2).$
+/// A field element in the prime-order finite field $`\textsf{GF}(2)`$.
 #[derive(Debug, Eq, Clone, Copy, Hash, bytemuck::Zeroable)]
 #[repr(transparent)]
 pub struct F2(pub(crate) u8);
@@ -48,7 +49,6 @@ impl ConditionallySelectable for F2 {
 }
 
 impl FiniteRing for F2 {
-    /// This uniformly generates a field element either 0 or 1 for `F2` type.
     fn random<R: Rng + ?Sized>(rng: &mut R) -> Self {
         // Grab the LSBit from a 32-bit integer. Rand's boolean generation doesn't do this,
         // since it's concerend about insecure random number generators.
@@ -72,15 +72,15 @@ impl FiniteRing for F2 {
 impl CanonicalSerialize for F2 {
     type Serializer = F2BitSerializer;
     type Deserializer = F2BitDeserializer;
-    type ByteReprLen = generic_array::typenum::U1;
+    type ByteReprLen = hybrid_array::typenum::U1;
     type FromBytesError = BiggerThanModulus;
 
-    fn from_bytes(buf: &GenericArray<u8, Self::ByteReprLen>) -> Result<Self, BiggerThanModulus> {
+    fn from_bytes(buf: &Array<u8, Self::ByteReprLen>) -> Result<Self, BiggerThanModulus> {
         F2::try_from(u8::from_le_bytes(*buf.as_ref()))
     }
 
     /// Return the canonical byte representation (byte representation of the reduced field element).
-    fn to_bytes(&self) -> GenericArray<u8, Self::ByteReprLen> {
+    fn to_bytes(&self) -> Array<u8, Self::ByteReprLen> {
         u8::from(*self).to_le_bytes().into()
     }
 }
@@ -90,9 +90,9 @@ impl FiniteField for F2 {
 
     const GENERATOR: Self = F2(1);
 
-    type NumberOfBitsInBitDecomposition = generic_array::typenum::U1;
+    type NumberOfBitsInBitDecomposition = hybrid_array::typenum::U1;
 
-    fn bit_decomposition(&self) -> GenericArray<bool, Self::NumberOfBitsInBitDecomposition> {
+    fn bit_decomposition(&self) -> Array<bool, Self::NumberOfBitsInBitDecomposition> {
         [self.0 != 0].into()
     }
 
@@ -206,12 +206,29 @@ impl PrimeFiniteField for F2 {
     }
 }
 
-/// A [`SequenceSerializer`] which will serialize a sequence of F2 values as bits.
+/// A [`SequenceSerializer`] which serializes a sequence of [`F2`] values as
+/// bits.
 ///
 /// This is more efficient than encoding each [`F2`] as a full byte.
 pub struct F2BitSerializer {
     current_word: u64,
     num_bits: usize,
+}
+
+impl F2BitSerializer {
+    /// A wrapper around [`F2BitSerializer::write`] and
+    /// [`F2BitSerializer::finish`] which writes a vector of bits to the channel
+    /// and finishes afterwards.
+    pub fn write_vec<W: std::io::Write>(
+        mut self,
+        dst: &mut W,
+        bits: impl Iterator<Item = F2>,
+    ) -> Result<(), Error> {
+        for b in bits {
+            self.write(dst, b)?;
+        }
+        self.finish(dst)
+    }
 }
 impl SequenceSerializer<F2> for F2BitSerializer {
     fn serialized_size(n: usize) -> usize {
@@ -244,19 +261,34 @@ impl SequenceSerializer<F2> for F2BitSerializer {
         Ok(())
     }
 }
+
 impl std::ops::Drop for F2BitSerializer {
     fn drop(&mut self) {
         assert_eq!(self.num_bits, 0, "F2BitSerializer.finish() not called!");
     }
 }
 
-/// A [`SequenceDeserializer`] which will deserialize a sequence of F2 values as bits.
+/// A [`SequenceDeserializer`] which deserializes a sequence of [`F2`] values as
+/// bits.
 ///
 /// This is more efficient than decoding each [`F2`] as a full byte.
 pub struct F2BitDeserializer {
     current_word: u64,
     num_bits: usize,
 }
+
+impl F2BitDeserializer {
+    /// A wrapper around [`F2BitDeserializer::read`] which reads a specific number of
+    /// bits defined by `len` and returns those bits as a vector.
+    pub fn read_vec<R: std::io::Read>(
+        &mut self,
+        src: &mut R,
+        len: usize,
+    ) -> Result<Vec<F2>, Error> {
+        (0..len).map(|_| self.read(src)).collect()
+    }
+}
+
 impl SequenceDeserializer<F2> for F2BitDeserializer {
     fn new<R: std::io::Read>(_dst: &mut R) -> std::io::Result<Self> {
         Ok(F2BitDeserializer {

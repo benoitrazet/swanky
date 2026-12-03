@@ -4,30 +4,31 @@ use super::{
     ggm_utils::{ggm, ggm_prime, ggm_prime_temporary_storage_size, ggm_temporary_storage_size},
     utils::Powers,
 };
-use generic_array::typenum::Unsigned;
+use hybrid_array::typenum::Unsigned;
 use rand::{
-    CryptoRng, Rng, SeedableRng,
-    distributions::{Distribution, Uniform},
+    CryptoRng, RngExt, SeedableRng,
+    distr::{Distribution, Uniform},
 };
 use swanky_adversary::Malicious;
-use swanky_block::Block;
-use swanky_bytearray_utils::unpack_bits;
-use swanky_channel_legacy::AbstractChannel;
+use swanky_channel::Channel;
+use swanky_error::{ErrorKind, Result, WrapErr, ensure};
 use swanky_field::{Degree, FiniteField as FF, FiniteRing};
-use swanky_ocelot_error::Error;
-use swanky_ot_alsz_kos::kos::{Receiver as KosReceiver, Sender as KosSender};
-use swanky_ot_traits::{Receiver as OtReceiver, Sender as OtSender};
+use swanky_field_binary::F2BitDeserializer;
+use swanky_ot_kos::KOS;
+use swanky_ot_traits::{ObliviousTransfer, Receiver as OtReceiver, Sender as OtSender};
+use swanky_party::{either::PartyEither, private::PartyPrivate, ty_eq::Witness};
 use swanky_rng::SwankyRng;
+use swanky_serialization::SequenceDeserializer;
 use vectoreyes::{Aes128EncryptOnly, AesBlockCipher, U8x16};
 
-pub(super) struct Sender<OT: OtReceiver + Malicious, FE: FF> {
+pub(super) struct Sender<OT: ObliviousTransfer<OtReceiver> + Malicious, FE: FF> {
     ot: OT,
     pub(super) pows: Powers<FE>,
     ggm_seeds: (Aes128EncryptOnly, Aes128EncryptOnly),
     ggm_temporary_storage: Vec<U8x16>,
 }
 
-pub(super) struct Receiver<OT: OtSender + Malicious, FE: FF> {
+pub(super) struct Receiver<OT: ObliviousTransfer<OtSender> + Malicious, FE: FF> {
     ot: OT,
     delta: FE,
     pub(super) pows: Powers<FE>,
@@ -35,64 +36,66 @@ pub(super) struct Receiver<OT: OtSender + Malicious, FE: FF> {
     ggm_temporary_storage: Vec<U8x16>,
 }
 
-pub(super) type SpsSender<FE> = Sender<KosReceiver, FE>;
-pub(super) type SpsReceiver<FE> = Receiver<KosSender, FE>;
+pub(super) type SpsSender<FE> = Sender<KOS<OtReceiver>, FE>;
+pub(super) type SpsReceiver<FE> = Receiver<KOS<OtSender>, FE>;
 
 // Implementation of the EQ protocol functionality described in
 // <https://eprint.iacr.org/2020/925.pdf>, Page 30.
-fn eq_send<C: AbstractChannel, FE: FF>(channel: &mut C, x: FE) -> Result<bool, Error> {
+fn eq_send<FE: FF>(channel: &mut Channel, x: FE) -> Result<bool> {
     let mut com = [0u8; 32];
     channel.read_bytes(&mut com)?;
 
-    channel.write_serializable(&x)?;
-    channel.flush()?;
+    channel
+        .force_flush()
+        .wrap_err(ErrorKind::NetworkError, "Unable to flush channel")?;
+    channel.write(&x)?;
 
     let mut seed = [0u8; 32];
     channel.read_bytes(&mut seed)?;
-    let y = channel.read_serializable::<FE>()?;
+    let y = channel.read::<FE>()?;
 
-    if blake3::keyed_hash(&seed, &y.to_bytes()) == com {
-        Ok(x == y)
-    } else {
-        Err(Error::InvalidOpening)
-    }
+    ensure!(
+        blake3::keyed_hash(&seed, &y.to_bytes()) == com,
+        ErrorKind::OtherError,
+        "Invalid opening"
+    );
+    Ok(x == y)
 }
 
 // Implementation of the EQ protocol functionality described in
 // <https://eprint.iacr.org/2020/925.pdf>, Page 30.
-fn eq_receive<C: AbstractChannel, RNG: CryptoRng + Rng, FE: FF>(
-    channel: &mut C,
-    rng: &mut RNG,
-    y: FE,
-) -> Result<bool, Error> {
-    let seed = rng.r#gen::<[u8; 32]>();
+fn eq_receive<RNG: CryptoRng, FE: FF>(channel: &mut Channel, rng: &mut RNG, y: FE) -> Result<bool> {
+    let seed = rng.random::<[u8; 32]>();
     let com = blake3::keyed_hash(&seed, &y.to_bytes());
 
     channel.write_bytes(com.as_bytes())?;
-    channel.flush()?;
+    channel
+        .force_flush()
+        .wrap_err(ErrorKind::NetworkError, "Unable to flush channel")?;
 
-    let x = channel.read_serializable::<FE>()?;
-    if x != y {
-        return Err(Error::InvalidOpening);
-    }
+    let x = channel.read::<FE>()?;
+    ensure!(x == y, ErrorKind::OtherError, "Invalid opening");
 
     channel.write_bytes(&seed)?;
-    channel.write_serializable(&y)?;
-    channel.flush()?;
+    channel.write(&y)?;
+    channel
+        .force_flush()
+        .wrap_err(ErrorKind::NetworkError, "Unable to flush channel")?;
 
     Ok(x == y)
 }
 
-impl<OT: OtReceiver<Msg = Block> + Malicious, FE: FF> Sender<OT, FE> {
-    pub(super) fn init<C: AbstractChannel, RNG: CryptoRng + Rng>(
-        channel: &mut C,
+impl<OT: ObliviousTransfer<OtReceiver> + Malicious, FE: FF> Sender<OT, FE> {
+    pub(super) fn init<RNG: CryptoRng>(
+        channel: &mut Channel,
         pows: Powers<FE>,
         rng: &mut RNG,
-    ) -> Result<Self, Error> {
+    ) -> Result<Self> {
         let ot = OT::init(channel, rng)?;
-        let seed0 = rng.r#gen::<Block>();
-        let seed1 = rng.r#gen::<Block>();
-        let seeds = swanky_cointoss::send(channel, &[seed0, seed1])?;
+        let seed0 = rng.random::<U8x16>();
+        let seed1 = rng.random::<U8x16>();
+        let seeds = swanky_cointoss::send(channel, &[seed0, seed1])
+            .wrap_err(ErrorKind::NetworkError, "Unable to send cointoss")?;
         let aes0 = Aes128EncryptOnly::new_with_key(seeds[0]);
         let aes1 = Aes128EncryptOnly::new_with_key(seeds[1]);
         Ok(Self {
@@ -107,13 +110,13 @@ impl<OT: OtReceiver<Msg = Block> + Malicious, FE: FF> Sender<OT, FE> {
     //   * t executions of the original spsvole protocol, as it is necessary for svole
     //   * in the consistency check, the prover sends the seed so the verifier to
     //     pseudorandomly generate the `chi`s
-    pub(super) fn send<C: AbstractChannel, RNG: CryptoRng + Rng>(
+    pub(super) fn send<RNG: CryptoRng>(
         &mut self,
-        channel: &mut C,
+        channel: &mut Channel,
         n: usize,                            // Equal to cols / weight
         base_voles: &[(FE::PrimeField, FE)], // Equals to weight + r
         mut rng: &mut RNG,
-    ) -> Result<Vec<(FE::PrimeField, FE)>, Error> {
+    ) -> Result<Vec<(FE::PrimeField, FE)>> {
         debug_assert!(
             (n as u128 - 1).leading_zeros() + (n as u128).trailing_zeros() == 128,
             "expected power of 2, instead found: {n}"
@@ -130,28 +133,43 @@ impl<OT: OtReceiver<Msg = Block> + Malicious, FE: FF> Sender<OT, FE> {
         for (a, _) in base_uws.iter().copied() {
             let beta = FE::PrimeField::random_nonzero(&mut rng);
             let a_prime = beta - a;
-            channel.write_serializable(&a_prime)?;
+            channel.write(&a_prime)?;
             betas.push(beta);
         }
-        let distribution = Uniform::from(0..n);
+        let distribution = Uniform::try_from(0..n).expect("bounds finite and low < high");
         let mut alphas = Vec::with_capacity(t);
         let mut choices = Vec::with_capacity(t * nbits);
         for _ in 0..t {
             let alpha = distribution.sample(&mut rng);
-            let mut choices_ = unpack_bits(&(!alpha).to_le_bytes(), nbits);
+            let mut choices_ = F2BitDeserializer::new(&mut std::io::empty())
+                .wrap_err(
+                    ErrorKind::SerializationError,
+                    "Could not initialize bit deserializer",
+                )?
+                .read_vec(&mut &(!alpha).to_le_bytes()[..], nbits)
+                .wrap_err(ErrorKind::SerializationError, "Failed to read bits")?;
             choices_.reverse(); // to get the first bit as MSB.
             choices.extend(choices_);
             alphas.push(alpha);
         }
 
-        let keys = self.ot.receive(channel, &choices, rng)?;
+        let mut keys = PartyPrivate::new(Vec::with_capacity(choices.len()));
+        self.ot.ot(
+            PartyEither::new(Witness::EQUAL_TYPES, &choices[..]),
+            PartyPrivate::empty(Witness::EQUAL_TYPES),
+            keys.as_mut(),
+            channel,
+            rng,
+        )?;
         for (i, ((_, w), (alpha, beta))) in base_uws
             .iter()
             .copied()
             .zip(alphas.iter().zip(betas))
             .enumerate()
         {
-            let ot_output = bytemuck::cast_slice(&keys[i * nbits..(i + 1) * nbits]);
+            let ot_output = bytemuck::cast_slice(
+                &keys.as_ref().into_inner(Witness::EQUAL_TYPES)[i * nbits..(i + 1) * nbits],
+            );
             self.ggm_temporary_storage.resize(
                 ggm_prime_temporary_storage_size(ot_output.len()),
                 U8x16::default(),
@@ -163,7 +181,7 @@ impl<OT: OtReceiver<Msg = Block> + Malicious, FE: FF> Sender<OT, FE> {
                 &mut result[i * n..(i + 1) * n],
                 &mut self.ggm_temporary_storage,
             );
-            let d: FE = channel.read_serializable()?;
+            let d: FE = channel.read()?;
             result[i * n + alpha] = (beta, w - (d + sum));
         }
 
@@ -173,16 +191,16 @@ impl<OT: OtReceiver<Msg = Block> + Malicious, FE: FF> Sender<OT, FE> {
     }
 
     #[inline(always)]
-    fn send_batch_consistency_check<C: AbstractChannel, RNG: CryptoRng + Rng>(
+    fn send_batch_consistency_check<RNG: CryptoRng>(
         &mut self,
-        channel: &mut C,
+        channel: &mut Channel,
         uws: &[(FE::PrimeField, FE)],      // length = m * t = n
         base_xzs: &[(FE::PrimeField, FE)], // length = r
         rng: &mut RNG,
-    ) -> Result<(), Error> {
+    ) -> Result<()> {
         let r = Degree::<FE>::USIZE;
         // Generate `chi`s from seed and send seed to receiver at the end.
-        let seed = rng.r#gen::<Block>();
+        let seed = rng.random::<U8x16>();
         let mut rng_chi = SwankyRng::from_seed(seed);
         let mut va = FE::ZERO;
         let mut x_stars = vec![FE::PrimeField::ZERO; r];
@@ -206,21 +224,24 @@ impl<OT: OtReceiver<Msg = Block> + Malicious, FE: FF> Sender<OT, FE> {
             .iter()
             .zip(x_stars.iter().zip(base_xzs.iter().copied()))
         {
-            channel.write_serializable(&(*x_star - x))?;
+            channel.write(&(*x_star - x))?;
             va -= *pows * z;
         }
-        channel.write_block(&seed)?;
-        channel.flush()?;
+        channel.write(&seed)?;
+        channel
+            .force_flush()
+            .wrap_err(ErrorKind::NetworkError, "Unable to flush channel")?;
 
         let b = eq_send(channel, va)?;
-        if b { Ok(()) } else { Err(Error::EqCheckFailed) }
+        ensure!(b, ErrorKind::OtherError, "Equality check failed");
+        Ok(())
     }
 
-    pub(super) fn duplicate<C: AbstractChannel, RNG: CryptoRng + Rng>(
+    pub(super) fn duplicate<RNG: CryptoRng>(
         &mut self,
-        channel: &mut C,
+        channel: &mut Channel,
         rng: &mut RNG,
-    ) -> Result<Self, Error> {
+    ) -> Result<Self> {
         let ot = OT::init(channel, rng)?;
         Ok(Self {
             ot,
@@ -231,17 +252,18 @@ impl<OT: OtReceiver<Msg = Block> + Malicious, FE: FF> Sender<OT, FE> {
     }
 }
 
-impl<OT: OtSender<Msg = Block> + Malicious, FE: FF> Receiver<OT, FE> {
-    pub(super) fn init<C: AbstractChannel, RNG: CryptoRng + Rng>(
-        channel: &mut C,
+impl<OT: ObliviousTransfer<OtSender> + Malicious, FE: FF> Receiver<OT, FE> {
+    pub(super) fn init<RNG: CryptoRng>(
+        channel: &mut Channel,
         pows: Powers<FE>,
         delta: FE,
         mut rng: &mut RNG,
-    ) -> Result<Self, Error> {
+    ) -> Result<Self> {
         let ot = OT::init(channel, &mut rng)?;
-        let seed0 = rng.r#gen::<Block>();
-        let seed1 = rng.r#gen::<Block>();
-        let seeds = swanky_cointoss::receive(channel, &[seed0, seed1])?;
+        let seed0 = rng.random::<U8x16>();
+        let seed1 = rng.random::<U8x16>();
+        let seeds = swanky_cointoss::receive(channel, &[seed0, seed1])
+            .wrap_err(ErrorKind::NetworkError, "Unable to receive cointoss")?;
         let aes0 = Aes128EncryptOnly::new_with_key(seeds[0]);
         let aes1 = Aes128EncryptOnly::new_with_key(seeds[1]);
         Ok(Self {
@@ -253,13 +275,13 @@ impl<OT: OtSender<Msg = Block> + Malicious, FE: FF> Receiver<OT, FE> {
         })
     }
 
-    pub(super) fn receive<C: AbstractChannel, RNG: CryptoRng + Rng>(
+    pub(super) fn receive<RNG: CryptoRng>(
         &mut self,
-        channel: &mut C,
+        channel: &mut Channel,
         n: usize,
         base_voles: &[FE], // Length equals weight + r
         rng: &mut RNG,
-    ) -> Result<Vec<FE>, Error> {
+    ) -> Result<Vec<FE>> {
         let nbits = 128 - (n as u128 - 1).leading_zeros() as usize;
         let r = Degree::<FE>::USIZE;
         let total_len = base_voles.len();
@@ -269,13 +291,13 @@ impl<OT: OtSender<Msg = Block> + Malicious, FE: FF> Receiver<OT, FE> {
         let mut gammas = Vec::with_capacity(t);
         let mut result = vec![FE::ZERO; n * t];
         for v in base_vs.iter() {
-            let a_prime = channel.read_serializable::<FE::PrimeField>()?;
+            let a_prime = channel.read::<FE::PrimeField>()?;
             let gamma = *v - a_prime * self.delta;
             gammas.push(gamma);
         }
         let mut keys = Vec::with_capacity(t * nbits);
         for i in 0..t {
-            let seed = rng.r#gen::<Block>();
+            let seed = rng.random::<U8x16>();
             self.ggm_temporary_storage
                 .resize(ggm_temporary_storage_size(nbits), U8x16::default());
             ggm(
@@ -288,29 +310,37 @@ impl<OT: OtSender<Msg = Block> + Malicious, FE: FF> Receiver<OT, FE> {
             );
         }
         debug_assert_eq!(keys.len(), t * nbits);
-        self.ot.send(channel, &keys, rng)?;
+        self.ot.ot::<Vec<_>>(
+            PartyEither::new(Witness::EQUAL_TYPES, keys.len()),
+            PartyPrivate::new(&keys[..]),
+            PartyPrivate::empty(Witness::EQUAL_TYPES),
+            channel,
+            rng,
+        )?;
         for (i, gamma) in gammas.into_iter().enumerate() {
             let d = gamma - result[i * n..(i + 1) * n].iter().copied().sum();
-            channel.write_serializable(&d)?;
+            channel.write(&d)?;
         }
-        channel.flush()?;
+        channel
+            .force_flush()
+            .wrap_err(ErrorKind::NetworkError, "Unable to flush channel")?;
 
         self.receive_batch_consistency_check(channel, &result, base_consistency, rng)?;
         Ok(result)
     }
 
     #[inline(always)]
-    fn receive_batch_consistency_check<C: AbstractChannel, RNG: CryptoRng + Rng>(
+    fn receive_batch_consistency_check<RNG: CryptoRng>(
         &mut self,
-        channel: &mut C,
+        channel: &mut Channel,
         vs: &[FE],
         y_stars: &[FE],
         rng: &mut RNG,
-    ) -> Result<(), Error> {
+    ) -> Result<()> {
         let r = Degree::<FE>::USIZE;
         let mut x_stars: Vec<FE::PrimeField> = vec![FE::PrimeField::ZERO; r];
         for item in x_stars.iter_mut() {
-            *item = channel.read_serializable()?;
+            *item = channel.read()?;
         }
         let y = self
             .pows
@@ -319,7 +349,7 @@ impl<OT: OtSender<Msg = Block> + Malicious, FE: FF> Receiver<OT, FE> {
             .zip(x_stars.into_iter().zip(y_stars.iter()))
             .map(|(pow, (x, y))| (*y - x * self.delta) * *pow)
             .sum();
-        let seed = channel.read_block()?;
+        let seed = channel.read()?;
         let mut rng_chi = SwankyRng::from_seed(seed);
         let mut vb = FE::ZERO;
         for v in vs.iter() {
@@ -327,18 +357,15 @@ impl<OT: OtSender<Msg = Block> + Malicious, FE: FF> Receiver<OT, FE> {
         }
         vb -= y;
         let res = eq_receive(channel, rng, vb)?;
-        if res {
-            Ok(())
-        } else {
-            Err(Error::EqCheckFailed)
-        }
+        ensure!(res, ErrorKind::OtherError, "Equality check failed");
+        Ok(())
     }
 
-    pub(super) fn duplicate<C: AbstractChannel, RNG: CryptoRng + Rng>(
+    pub(super) fn duplicate<RNG: CryptoRng>(
         &mut self,
-        channel: &mut C,
+        channel: &mut Channel,
         rng: &mut RNG,
-    ) -> Result<Self, Error> {
+    ) -> Result<Self> {
         let ot = OT::init(channel, rng)?;
         Ok(Self {
             ot,
@@ -359,12 +386,8 @@ mod test {
         },
         SpsReceiver, SpsSender,
     };
-    use generic_array::typenum::Unsigned;
-    use std::{
-        io::{BufReader, BufWriter},
-        os::unix::net::UnixStream,
-    };
-    use swanky_channel_legacy::Channel;
+    use hybrid_array::typenum::Unsigned;
+    use swanky_channel::local::local_channel_pair;
     use swanky_field::{Degree, FiniteField as FF};
     use swanky_field_binary::{F40b, F128b};
     use swanky_field_f61p::F61p;
@@ -373,33 +396,29 @@ mod test {
     fn test_spsvole_<FE: FF>(cols: usize, weight: usize) {
         let r = Degree::<FE>::USIZE;
         let n = cols / weight;
-        let (sender, receiver) = UnixStream::pair().unwrap();
-        let handle = std::thread::spawn(move || {
-            let mut rng = SwankyRng::new();
-            let reader = BufReader::new(sender.try_clone().unwrap());
-            let writer = BufWriter::new(sender);
-            let mut channel = Channel::new(reader, writer);
-            let pows = <Powers<_> as Default>::default();
-            let mut base = BaseSender::<FE>::init(&mut channel, pows.clone(), &mut rng).unwrap();
-            let uw = base.send(&mut channel, weight + r, &mut rng).unwrap();
-            let mut spsvole = SpsSender::<FE>::init(&mut channel, pows, &mut rng).unwrap();
-            spsvole
-                .send(&mut channel, n, &uw[0..weight + r], &mut rng)
-                .unwrap()
-        });
-        let mut rng = SwankyRng::new();
-        let reader = BufReader::new(receiver.try_clone().unwrap());
-        let writer = BufWriter::new(receiver);
-        let mut channel = Channel::new(reader, writer);
-        let pows = <Powers<_> as Default>::default();
-        let mut base = BaseReceiver::<FE>::init(&mut channel, pows.clone(), &mut rng).unwrap();
-        let v = base.receive(&mut channel, weight + r, &mut rng).unwrap();
-        let mut spsvole =
-            SpsReceiver::<FE>::init(&mut channel, pows, base.delta(), &mut rng).unwrap();
-        let vs = spsvole
-            .receive(&mut channel, n, &v[0..weight + r], &mut rng)
-            .unwrap();
-        let uws = handle.join().unwrap();
+
+        let (uws, (base, vs)) = local_channel_pair(
+            |c| {
+                let mut rng = SwankyRng::new();
+                let pows = <Powers<_> as Default>::default();
+                let mut base = BaseSender::<FE>::init(c, pows.clone(), &mut rng).unwrap();
+                let uw = base.send(c, weight + r, &mut rng).unwrap();
+                let mut spsvole = SpsSender::<FE>::init(c, pows, &mut rng).unwrap();
+                let uws = spsvole.send(c, n, &uw[0..weight + r], &mut rng).unwrap();
+                Ok(uws)
+            },
+            |c| {
+                let mut rng = SwankyRng::new();
+                let pows = <Powers<_> as Default>::default();
+                let mut base = BaseReceiver::<FE>::init(c, pows.clone(), &mut rng).unwrap();
+                let v = base.receive(c, weight + r, &mut rng).unwrap();
+                let mut spsvole = SpsReceiver::<FE>::init(c, pows, base.delta(), &mut rng).unwrap();
+                let vs = spsvole.receive(c, n, &v[0..weight + r], &mut rng).unwrap();
+                Ok((base, vs))
+            },
+        )
+        .unwrap();
+
         for i in 0..weight {
             for j in 0..n {
                 let right = uws[i * n + j].0 * base.delta() + vs[i * n + j];

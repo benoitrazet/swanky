@@ -11,6 +11,7 @@
 
 use crate::cache::Cache;
 use crate::proof_single::ProofSingle;
+use rand::SeedableRng;
 use rayon::prelude::*;
 use simple_arith_circuit::Circuit;
 use swanky_error::{ErrorKind, Result, bail, ensure};
@@ -48,7 +49,7 @@ impl<F: FiniteField, const N: usize> Proof<F, N> {
         log::debug!("Number of compression rounds = {nrounds}");
         let cache = Cache::new(circuit, compression_factor, true);
         // Each MPC-in-the-head repetition needs its own RNG, so we create the necessary RNGs here.
-        let mut rngs: Vec<SwankyRng> = (0..repetitions).map(|_| rng.fork()).collect();
+        let mut rngs: Vec<SwankyRng> = (0..repetitions).map(|_| SwankyRng::from_rng(rng)).collect();
         // Use `rayon` to parallelize the MPC-in-the-head repetitions.
         let proofs: Vec<ProofSingle<F, N>> = rngs
             .par_iter_mut()
@@ -126,9 +127,9 @@ mod tests {
     };
 
     use super::*;
-    use rand::{Rng, SeedableRng};
-    use swanky_block::Block;
+    use rand::{RngExt, SeedableRng};
     use swanky_field_binary::F64b;
+    use vectoreyes::U8x16;
 
     const N: usize = 16;
     const K: usize = 8;
@@ -140,10 +141,10 @@ mod tests {
                 use super::*;
                 #[allow(unused_imports)]
                 use proptest::prelude::*;
-                use swanky_block::Block;
+                use vectoreyes::U8x16;
 
-                fn any_seed() -> impl Strategy<Value = Block> {
-                    any::<u128>().prop_map(|seed| Block::from(seed))
+                fn any_seed() -> impl Strategy<Value = U8x16> {
+                    any::<u128>().prop_map(|seed| U8x16::from(seed))
                 }
 
                 proptest! {
@@ -215,8 +216,8 @@ mod tests {
         let mut hashers = Hashers::<N>::new();
         let mut commitments = Vec::with_capacity(nrounds + 2);
 
-        let seeds: [u128; N] = std::array::from_fn(|_| rng.r#gen::<u128>());
-        let mut rngs = seeds.map(|s| SwankyRng::from_seed(Block::from(s)));
+        let seeds: [u128; N] = std::array::from_fn(|_| rng.random::<u128>());
+        let mut rngs = seeds.map(|s| SwankyRng::from_seed(U8x16::from(s)));
 
         let ws: Vec<SecretSharing<F2, N>> = witness
             .iter()

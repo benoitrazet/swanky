@@ -1,96 +1,88 @@
-//! The base psi computation that pre-processes the party's
-//! inputs prior to calling the circuit in the circuit psi
-use crate::circuit_psi::*;
-use fancy_garbling::FancyEncode;
-use rand::{CryptoRng, RngCore, SeedableRng};
-use swanky_channel::Channel;
+//! The base PSI processes the parties' inputs prior to calling the circuit.
 
-// The number of hash functions that will be used to attempt to
-// place any item in a cuckoo bin
+use crate::circuit_psi::{CircuitInputs, Payload, PrimaryKey};
+use fancy_traits::{FancyEncode, FancyReceive};
+use rand::CryptoRng;
+use swanky_channel::Channel;
+use swanky_error::Result;
+use swanky_field_binary::F2;
+
+/// The number of hash functions used to place any item in a cuckoo bin.
 const NHASHES: usize = 3;
 
-/// The `OpprfReceiver` which implement BasePsi
 pub mod receiver;
-
-/// The `OpprfSender` which implement BasePsi
 pub mod sender;
 
-/// A trait which describes the party's behavior in circuit psi
-/// prior to calling the actual garbled circuit. The BasePsi could
-/// be thought of as a pre-processing stage for efficiency purposes.
+/// A trait which describes the party's behavior prior to calling the actual
+/// garbled circuit.
 ///
-/// The `BasePsi`'s primary function is to manipulate each party's input
-/// in order to make the eventual computation in the garbled circuit
-/// and specifically the garbled intersection more efficient.
-/// For example in PSTY19, the BasePsi allows the parties to only perform a
-/// linear number of secure comparisons to find the intersection instead of
-/// quadratically many (i.e. the number of comparisons needed if everything was
-/// performed in the garbled circuit with no a-priori pre-processing computation).
+/// The `BasePsi`'s primary function is to manipulate each party's input in
+/// order to make the eventual computation in the garbled circuit, and
+/// specifically the garbled intersection, more efficient. For example,
+/// `BasePsi` allows the parties to only perform a linear number of secure
+/// comparisons to find the intersection instead of quadratically many (i.e. the
+/// number of comparisons needed if everything was performed in the garbled
+/// circuit with no a-priori pre-processing computation).
 pub trait BasePsi {
-    /// Initializes the BasePsi party
-    fn init<RNG>(
-        channel: &mut Channel,
-        rng: &mut RNG,
+    /// Initialize the base PSI.
+    ///
+    /// The boolean value `has_payload` denotes whether payloads are being used
+    /// or not.
+    fn init<RNG: CryptoRng>(
         has_payload: bool,
-    ) -> swanky_error::Result<Self>
+        channel: &mut Channel,
+        rng: &mut RNG,
+    ) -> Result<Self>
     where
-        Self: Sized,
-        RNG: RngCore + CryptoRng + SeedableRng;
-    /// Parties locally hash their inputs
+        Self: Sized;
+
+    /// Locally hash a party's inputs.
     ///
-    /// This allows them to agree on an ordering of their inputs.
-    fn hash_data<RNG>(
+    /// This allows the parties to agree on an ordering of their inputs.
+    fn hash_data<RNG: CryptoRng>(
         &mut self,
         primary_keys: &[PrimaryKey],
         payloads: Option<&[Payload]>,
         channel: &mut Channel,
         rng: &mut RNG,
-    ) -> swanky_error::Result<()>
-    where
-        RNG: RngCore + CryptoRng + SeedableRng;
-    /// Parties call an OPPRF on their inputs
+    ) -> Result<()>;
+
+    /// Call an OPPRF on each party's inputs.
     ///
-    /// This allows them to agree on a hidden representation of
-    /// their shared inputs that they can only reveal and operate on
-    /// in a garbled circuit. This additionally allows them to mask
-    /// their payloads so that only payloads associated with intersection
-    /// are kept in the garbled circuit.
-    fn opprf_exchange<RNG>(
+    /// This allows the parties to agree on a hidden representation of their
+    /// shared inputs that they can only reveal and operate on in a garbled
+    /// circuit. This additionally allows them to mask their payloads so that
+    /// only payloads associated with intersection are kept in the garbled
+    /// circuit.
+    fn opprf_exchange<RNG: CryptoRng>(
         &mut self,
         channel: &mut Channel,
         rng: &mut RNG,
-    ) -> swanky_error::Result<()>
-    where
-        RNG: RngCore + CryptoRng + SeedableRng;
-    /// Parties turn their inputs into garbled wires
-    fn encode_circuit_inputs<F>(
+    ) -> Result<()>;
+
+    /// Turn a party's inputs into `Fancy`-compatible wire values.
+    fn encode_circuit_inputs<F: FancyEncode<F2> + FancyReceive<F2>>(
         &mut self,
-        gc_party: &mut F,
+        backend: &mut F,
         channel: &mut Channel,
-    ) -> swanky_error::Result<CircuitInputs<F::Item>>
-    where
-        F: FancyEncode;
-    /// A wrapper that calls the different pieces of the BasePsi in order
-    /// to the necessary hidden inputs that the CircuitPsi can operate on.
-    fn base_psi<F, RNG>(
-        gc_party: &mut F,
+    ) -> Result<CircuitInputs<F::Item>>;
+
+    /// A wrapper that calls the different pieces of [`BasePsi`].
+    fn base_psi<F: FancyEncode<F2> + FancyReceive<F2>>(
+        backend: &mut F,
         primary_keys: &[PrimaryKey],
         payloads: Option<&[Payload]>,
         channel: &mut Channel,
-        rng: &mut RNG,
-    ) -> swanky_error::Result<CircuitInputs<F::Item>>
+        rng: &mut impl CryptoRng,
+    ) -> Result<CircuitInputs<F::Item>>
     where
         Self: Sized,
-        F: FancyEncode,
-        RNG: RngCore + CryptoRng + SeedableRng,
     {
         let has_payloads = payloads.is_some();
 
-        let mut party = Self::init(channel, rng, has_payloads)?;
+        let mut party = Self::init(has_payloads, channel, rng)?;
         party.hash_data(primary_keys, payloads, channel, rng)?;
-
         party.opprf_exchange(channel, rng)?;
-
-        party.encode_circuit_inputs(gc_party, channel)
+        party.encode_circuit_inputs(backend, channel)
     }
 }

@@ -1,7 +1,7 @@
 from typing import Any, Callable, List
 
-import click
 import rich
+import rich_click as click
 
 from core.vectoreyes.cmd import generate as vectoreyes_generate
 from etc.fmt import fmt
@@ -53,7 +53,6 @@ LINTS: List[Callable[[click.Context], LintResult]] = [
     lint_rust.check_cargo_lock,
     lint_rust.validate_crate_manifests,
     lint_rust.crates_enumerated_in_workspace,
-    lint_rust.workspace_members_are_defined_in_workspace,
     lint_rust.crates_in_manifest_are_sorted,
     lint_rust.check_crate_paths,
     lint_rust.cargo_deny,

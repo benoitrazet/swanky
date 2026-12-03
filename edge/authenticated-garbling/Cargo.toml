@@ -11,6 +11,8 @@ version.workspace = true
 workspace = true
 
 [dependencies]
+fancy-analyzer.workspace = true
+fancy-traits.workspace = true
 fancy-garbling.workspace = true
 swanky-authenticated-bits.workspace = true
 swanky-field.workspace = true
@@ -19,14 +21,16 @@ swanky-channel.workspace = true
 swanky-party.workspace = true
 swanky-rng.workspace = true
 swanky-error.workspace = true
+swanky-serialization.workspace = true
 vectoreyes.workspace = true
 
 rand.workspace = true
 
 [dev-dependencies]
-criterion.workspace = true
-proptest.workspace = true
+fancy-circuits.workspace = true
+fancy-plaintext.workspace = true
 
+criterion.workspace = true
 
 [[bench]]
 name = "main"

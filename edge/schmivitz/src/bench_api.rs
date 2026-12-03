@@ -5,12 +5,12 @@
 
 use std::hint::black_box;
 
-use crate::vole::all_but_one_vc::{commit as vc_commit, Decom, Pdecom};
-use crate::vole::crypto_primitives::{Seed, H1};
 use crate::vole_prime::all_but_one_vc::{open as vc_open, reconstruct as vc_reconstruct};
+use crate::vole_prime::commitment::{Decom, Pdecom, commit as vc_commit};
+use crate::vole_prime::crypto_primitives::{H1, Seed};
 
 /// Tree root key (same layout as the crate's `Key`, `SECURITY_PARAM / 8` bytes).
-pub type Key = [u8; crate::parameters::SECURITY_PARAM / 8];
+pub type Key = [u8; crate::vole_prime::parameters::SECURITY_PARAM / 8];
 /// Initialisation vector (same layout as the crate's `IV`).
 pub type IV = [u8; 16];
 
@@ -31,7 +31,7 @@ pub struct Reconstructed {
     seeds: Vec<Seed>,
 }
 
-/// Wraps `vole::all_but_one_vc::commit`.
+/// Wraps `vole_prime::commitment::commit`.
 pub fn commit(r: Key, iv: IV, depth: usize) -> Committed {
     let (h, decom, seeds) = vc_commit(r, iv, depth);
     // Keep the hash and seeds "used" so nothing gets optimised away.
@@ -59,13 +59,13 @@ pub fn reconstruct(o: Opened, chall_bytes: Vec<u8>, iv: IV, depth: usize) -> Rec
 use swanky_field::PrimeFiniteField;
 use swanky_field_fft::FieldForFFT;
 
-use crate::parameters::{D0, D1, KC, NC, T0, TAU};
-use crate::vole::all_but_one_vc::h1_on_coms;
-use crate::vole::crypto_primitives::Com;
 use crate::vole_prime::commit_reconstruct::{
     get_prime_ell_hat_len, vole_commit as vc_vole_commit, vole_open as vc_vole_open,
     vole_verify as vc_vole_verify,
 };
+use crate::vole_prime::commitment::h1_on_coms;
+use crate::vole_prime::crypto_primitives::Com;
+use crate::vole_prime::parameters::{D0, D1, KC, NC, T0, TAU};
 
 /// Opaque prover state after `vole_commit` (the commitment and all τ decommitments).
 #[derive(Clone)]
@@ -162,11 +162,11 @@ pub fn vole_roundtrip_ok<Fp: PrimeFiniteField + FieldForFFT<2>>(
 // vole_prime::consistency_check
 // ---------------------------------------------------------------------------
 
-use crate::parameters::SECURITY_PARAM;
 use crate::vole_prime::consistency_check::{
     compute_Delta_Chall as vc_compute_delta_chall, compute_Hv_Chall as vc_compute_hv_chall,
     vole_hash as vc_vole_hash,
 };
+use crate::vole_prime::parameters::SECURITY_PARAM;
 
 /// A 2λ-bit hash value (same layout as the crate's `Com` and `H1`).
 pub type HashBytes = [u8; 2 * SECURITY_PARAM / 8];
@@ -224,12 +224,12 @@ pub fn convert_to_vole<Fp: PrimeFiniteField>(
 // vole_prime::functionality (VOLE.P1 / P2 / P3 and VOLE.V)
 // ---------------------------------------------------------------------------
 
-use crate::parameters::N0;
 use crate::vole_prime::functionality::{
-    create_vole_prover as vc_create_vole_prover, create_vole_verifier as vc_create_vole_verifier,
-    prover_p1 as vc_prover_p1, prover_p2 as vc_prover_p2, prover_p3 as vc_prover_p3, VoleProver,
-    P1, P2,
+    P1, P2, VoleProver, create_vole_prover as vc_create_vole_prover,
+    create_vole_verifier as vc_create_vole_verifier, prover_p1 as vc_prover_p1,
+    prover_p2 as vc_prover_p2, prover_p3 as vc_prover_p3,
 };
+use crate::vole_prime::parameters::N0;
 
 /// Prover state after VOLE.P1 (`prover_p1`).
 #[derive(Clone)]
@@ -337,7 +337,9 @@ pub fn prover_p2<Fp: PrimeFiniteField + FieldForFFT<2>>(
 }
 
 /// Wraps `functionality::prover_p3` (VOLE.P3) with the crate's fixed parameters.
-pub fn prover_p3<Fp: PrimeFiniteField + FieldForFFT<2>>(input: ProverP3Input<Fp>) -> ProverP3Output {
+pub fn prover_p3<Fp: PrimeFiniteField + FieldForFFT<2>>(
+    input: ProverP3Input<Fp>,
+) -> ProverP3Output {
     ProverP3Output(vc_prover_p3(input.delta, NC, T0, D0, input.decom))
 }
 
@@ -351,7 +353,9 @@ pub fn create_vole_prover<Fp: PrimeFiniteField + FieldForFFT<2>>(
     iv: IV,
     ell_hat: usize,
 ) -> VoleProof<Fp> {
-    VoleProof(vc_create_vole_prover(r, iv, ell_hat, TAU, NC, KC, T0, D0, D1))
+    VoleProof(vc_create_vole_prover(
+        r, iv, ell_hat, TAU, NC, KC, T0, D0, D1,
+    ))
 }
 
 /// Wraps `functionality::create_vole_verifier` (VOLE.V); returns `is_verifier`.
@@ -370,9 +374,9 @@ pub fn create_vole_verifier<Fp: PrimeFiniteField + FieldForFFT<2>>(
 // ---------------------------------------------------------------------------
 
 use crate::vole_prime::functionality_LF::{
-    create_vole_LF_prover as vc_create_vole_lf_prover,
+    P1_LF, P2_LF, VoleProver_LF, create_vole_LF_prover as vc_create_vole_lf_prover,
     create_vole_LF_verifier as vc_create_vole_lf_verifier, prover_LF_p1 as vc_prover_lf_p1,
-    prover_LF_p2 as vc_prover_lf_p2, VoleProver_LF, P1_LF, P2_LF,
+    prover_LF_p2 as vc_prover_lf_p2,
 };
 
 /// Prover state after `prover_LF_p1` (VOLE.P1 + challenge + VOLE.P2 on 2ℓ̂).
@@ -425,8 +429,7 @@ pub fn prover_lf_p1<Fp: PrimeFiniteField + FieldForFFT<2>>(
     iv: IV,
     ell_hat: usize,
 ) -> LfProverP1<Fp> {
-    let P1_LF { p1, p2, chall: _ } =
-        vc_prover_lf_p1::<Fp>(r, iv, 2 * ell_hat, TAU, NC, KC, D0, D1);
+    let P1_LF { p1, p2, chall: _ } = vc_prover_lf_p1::<Fp>(r, iv, 2 * ell_hat, TAU, NC, KC, D0, D1);
     let P1 {
         V: v,
         decom,

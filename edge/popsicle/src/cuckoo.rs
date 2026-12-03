@@ -6,15 +6,14 @@
 //     effectively get rid of the ch large structure and methods currently in popsicle/src/cuckoo)
 //     the current megabin handling is an artifact of older bugs that stalled the system for large sets
 
-use crate::Error;
 use std::fmt::Debug;
-use swanky_block::Block;
-use vectoreyes::{Aes128EncryptOnly, AesBlockCipher};
+use swanky_error::{ErrorKind, Result, bail};
+use vectoreyes::{Aes128EncryptOnly, AesBlockCipher, U8x16};
 
 #[derive(Clone, Debug)]
 pub(crate) struct CuckooItem {
     // The actual value.
-    pub(crate) entry: Block,
+    pub(crate) entry: U8x16,
     // The input index associated with the entry.
     pub(crate) input_index: usize,
     // The hash index used. None for stash items.
@@ -23,9 +22,9 @@ pub(crate) struct CuckooItem {
 
 impl CuckooItem {
     /// Replace the first byte of the entry with the hash index. Used in PSTY.
-    pub fn entry_with_hindex(&self) -> Block {
-        let mask = Block::from(0xFFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FF00);
-        (self.entry & mask) ^ Block::from(self.hash_index as u128)
+    pub fn entry_with_hindex(&self) -> U8x16 {
+        let mask = U8x16::from(0xFFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FFFF_FF00);
+        (self.entry & mask) ^ U8x16::from(self.hash_index as u128)
     }
 }
 
@@ -38,7 +37,7 @@ pub(crate) struct CuckooHash {
 /// The number of times to loop when trying to place an entry in a bin.
 const NITERS: usize = 1000;
 
-fn compute_nbins(n: usize, nhashes: usize) -> Result<usize, Error> {
+fn compute_nbins(n: usize, nhashes: usize) -> Result<usize> {
     // Numbers taken from <https://thomaschneider.de/papers/PSZ18.pdf>, §3.2.2.
     if nhashes == 3 {
         if n < 1 << 27 {
@@ -51,11 +50,16 @@ fn compute_nbins(n: usize, nhashes: usize) -> Result<usize, Error> {
     } else if nhashes == 5 {
         Ok((1.05 * (n as f64)).ceil() as usize)
     } else {
-        Err(Error::InvalidCuckooParameters { nitems: n, nhashes })
+        bail!(
+            ErrorKind::OtherError,
+            "Invalid cuckoo parameters: {}, {}",
+            n,
+            nhashes
+        );
     }
 }
 
-pub fn compute_masksize(n: usize) -> Result<usize, Error> {
+pub fn compute_masksize(n: usize) -> Result<usize> {
     // Numbers taken from <https://eprint.iacr.org/2016/799>, Table 2 (the `v`
     // column).
     let masksize = if n <= 1 << 8 {
@@ -71,7 +75,7 @@ pub fn compute_masksize(n: usize) -> Result<usize, Error> {
     } else if n <= 1 << 28 {
         12
     } else {
-        return Err(Error::InvalidCuckooSetSize(n));
+        bail!(ErrorKind::OtherError, "Invalid cuckoo set size: {}", n);
     };
     Ok(masksize)
 }
@@ -80,7 +84,7 @@ impl CuckooHash {
     /// Build a new cuckoo hash table, hashing `inputs` in. We require that the
     /// lower-order-bits of the values in `inputs` are zero-ed out, as those
     /// bits will be used to store the hash index.
-    pub fn new(inputs: &[Block], nhashes: usize) -> Result<CuckooHash, Error> {
+    pub fn new(inputs: &[U8x16], nhashes: usize) -> Result<CuckooHash> {
         let nbins = compute_nbins(inputs.len(), nhashes)?;
 
         let mut tbl = CuckooHash {
@@ -99,7 +103,7 @@ impl CuckooHash {
 
     /// Place `input`, alongside the input index `idx` it corresponds to, in the
     /// hash table.
-    pub fn hash(&mut self, input: Block, idx: usize) -> Result<(), Error> {
+    pub fn hash(&mut self, input: U8x16, idx: usize) -> Result<()> {
         let mut item = CuckooItem {
             entry: input,
             input_index: idx,
@@ -118,21 +122,21 @@ impl CuckooHash {
                 return Ok(());
             }
         }
-        Err(Error::CuckooHashFull)
+        bail!(ErrorKind::OtherError, "Cuckoo hash full");
     }
 
     /// Output the bin number for a given hash output `hash` and hash index `hidx`.
-    pub fn bin(hash: Block, hidx: usize, nbins: usize) -> usize {
+    pub fn bin(hash: U8x16, hidx: usize, nbins: usize) -> usize {
         let aes = Aes128EncryptOnly::new_with_key(hash);
-        let h = aes.encrypt(Block::from(hidx as u128));
+        let h = aes.encrypt(U8x16::from(hidx as u128));
         (u128::from(h) % (nbins as u128)) as usize
     }
 }
 
 impl Debug for CuckooHash {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        for i in 0..self.nbins {
-            writeln!(f, "{}: {:?}", i, self.items[i])?;
+        for (i, item) in self.items.iter().enumerate().take(self.nbins) {
+            writeln!(f, "{}: {:?}", i, item)?;
         }
         Ok(())
     }
@@ -142,8 +146,7 @@ impl Debug for CuckooHash {
 mod tests {
     use super::*;
     use crate::utils;
-    use itertools::Itertools;
-    use rand::Rng;
+    use rand::RngExt;
     use swanky_rng::SwankyRng;
 
     const NHASHES: usize = 3;
@@ -154,7 +157,7 @@ mod tests {
     fn test_build() {
         let mut rng = SwankyRng::new();
         let inputs = utils::rand_vec_vec(SETSIZE, ITEMSIZE, &mut rng);
-        let key = rng.r#gen();
+        let key = rng.random();
         let hashes = utils::compress_and_hash_inputs(&inputs, key);
         let _ = CuckooHash::new(&hashes, NHASHES).unwrap();
     }
@@ -164,7 +167,7 @@ mod tests {
         let mut rng = SwankyRng::new();
         let inputs = utils::rand_vec_vec(SETSIZE, ITEMSIZE, &mut rng);
 
-        let key = rng.r#gen();
+        let key = rng.random();
         let hashes = utils::compress_and_hash_inputs(&inputs, key);
         let cuckoo = CuckooHash::new(&hashes, NHASHES).unwrap();
 
@@ -181,12 +184,13 @@ mod tests {
             // if j = H1(y) = H2(y) for some y, then P2 adds a uniformly random element to
             // table2[j].
             if bins.iter().skip(1).all(|&x| x == bins[0]) {
-                table[bins[0]].push(rng.r#gen());
+                table[bins[0]].push(rng.random());
             }
         }
 
         // each item in a cuckoo bin should also be in one of the table bins
-        for (opt_item, bin) in cuckoo.items.iter().zip_eq(&table) {
+        assert_eq!(cuckoo.items.len(), table.len());
+        for (opt_item, bin) in cuckoo.items.iter().zip(&table) {
             if let Some(item) = opt_item {
                 assert!(bin.contains(&item.entry));
             }

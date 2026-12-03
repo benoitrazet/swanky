@@ -11,7 +11,7 @@ version.workspace = true
 workspace = true
 
 [dependencies]
-generic-array.workspace = true
+hybrid-array.workspace = true
 swanky-field.workspace = true
 swanky-serialization.workspace = true
 rand_core.workspace = true
@@ -26,8 +26,8 @@ crypto-bigint.workspace = true
 bytemuck.workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 swanky-field-test.workspace = true
-swanky-polynomial.workspace = true
 proptest.workspace = true
 num-bigint.workspace = true
 
@@ -37,4 +37,8 @@ tempfile.workspace = true
 sha2.workspace = true
 num-bigint.workspace = true
 num_cpus.workspace = true
+
+[[bench]]
+name = "field-ff-primes"
+harness = false
 

@@ -12,15 +12,14 @@ workspace = true
 
 [dependencies]
 rand.workspace = true
-swanky-block.workspace = true
-swanky-channel-legacy.workspace = true
-swanky-ocelot-error.workspace = true
+subtle.workspace = true
+swanky-channel.workspace = true
+swanky-error.workspace = true
+swanky-field.workspace = true
+swanky-field-binary.workspace = true
 swanky-ot-traits.workspace = true
+swanky-party.workspace = true
+vectoreyes.workspace = true
 
 [dev-dependencies]
 swanky-ot-test.workspace = true
-criterion.workspace = true
-[[bench]]
-name = "ot"
-harness = false
-

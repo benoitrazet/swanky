@@ -28,9 +28,10 @@ use crate::{
     mac::MacT,
     number_to_u64,
 };
-use mac_n_cheese_sieve_parser::PluginTypeArg;
+use swanky_channel::Channel;
 use swanky_error::{ErrorKind, Result, bail, ensure};
 use swanky_field_binary::F2;
+use swanky_sieve_ir_parser::PluginTypeArg;
 
 /// The permutation check plugin.
 #[derive(Clone, Debug)]
@@ -72,9 +73,17 @@ impl PermutationCheckV1 {
         xs: impl Iterator<Item = B::Wire>,
         ys: impl Iterator<Item = B::Wire>,
         backend: &mut B,
+        channel: &mut Channel,
     ) -> Result<()> {
         assert_eq!(self.field_type_id, std::any::TypeId::of::<F2>());
-        permutation_check_binary::<M, B>(backend.lift(), xs, ys, self.ntuples, self.tuple_size)
+        permutation_check_binary::<M, B>(
+            backend.lift(),
+            xs,
+            ys,
+            self.ntuples,
+            self.tuple_size,
+            channel,
+        )
     }
 
     /// Run the permutation check on two lists provided by `xs` and `ys`,
@@ -84,12 +93,13 @@ impl PermutationCheckV1 {
         xs: impl Iterator<Item = B::Wire>,
         ys: impl Iterator<Item = B::Wire>,
         backend: &mut B,
+        channel: &mut Channel,
     ) -> Result<()> {
         if std::any::TypeId::of::<B::FieldElement>() == std::any::TypeId::of::<F2>() {
-            self.execute_binary::<B::Wire, B>(xs, ys, backend)
+            self.execute_binary::<B::Wire, B>(xs, ys, backend, channel)
         } else {
             assert_ne!(self.field_type_id, std::any::TypeId::of::<F2>());
-            permutation_check(backend, xs, ys, self.ntuples, self.tuple_size)
+            permutation_check(backend, xs, ys, self.ntuples, self.tuple_size, channel)
         }
     }
 }
@@ -196,12 +206,12 @@ mod tests {
         fields::{F2_MODULUS, F61P_MODULUS},
         plugins::Plugin,
     };
-    use mac_n_cheese_sieve_parser::{Number, PluginTypeArg};
     use rand::seq::SliceRandom;
     use swanky_field::PrimeFiniteField;
     use swanky_field_binary::F2;
     use swanky_field_f61p::F61p;
     use swanky_rng::SwankyRng;
+    use swanky_sieve_ir_parser::{Number, PluginTypeArg};
 
     fn create_gates(ntuples: u64, tuple_size: u64, modulus: Number) -> (FunStore, Vec<GateM>) {
         let total = ntuples * tuple_size;

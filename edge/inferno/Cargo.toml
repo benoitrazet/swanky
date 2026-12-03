@@ -13,25 +13,24 @@ version.workspace = true
 workspace = true
 
 [dependencies]
-bincode.workspace = true
 blake3.workspace = true
-clap = { workspace = true, features = ["derive"] }
-generic-array.workspace = true
+hybrid-array.workspace = true
 log.workspace = true
 parking_lot.workspace = true
 rand.workspace = true
 rayon.workspace = true
 swanky-rng.workspace = true
-swanky-block.workspace = true
 swanky-error.workspace = true
 swanky-field.workspace = true
 swanky-polynomial.workspace = true
 swanky-serialization.workspace = true
 serde = { workspace = true, features = ["derive"] }
 simple-arith-circuit = { workspace = true, features = ["serde"] }
-snafu.workspace = true
+vectoreyes.workspace = true
 
 [dev-dependencies]
+bincode.workspace = true
+clap = { workspace = true, features = ["derive"] }
 criterion.workspace = true
 proptest.workspace = true
 serde_json.workspace = true
