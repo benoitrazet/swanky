@@ -281,7 +281,6 @@ pub(crate) fn verifier<Fp: PrimeFiniteField + swanky_field_fft::FieldForFFT<2>>(
     let reconstructed_hash = *h1_on_coms(&coms).as_ref();
 
     // line BAVC.Verify::16
-    debug_assert_eq!(com, reconstructed_hash);
 
     // line VOLE.V::3
     if com != reconstructed_hash {
@@ -450,7 +449,6 @@ pub(crate) fn verifier<Fp: PrimeFiniteField + swanky_field_fft::FieldForFFT<2>>(
 
     // line VOLE.V:13
 
-    debug_assert_eq!(*h_small.as_ref(), *h1.as_ref());
     for i in 0..h_small.as_ref().len() {
         if h_small.as_ref()[i] != h1.as_ref()[i] {
             is_verifier = false;
@@ -509,7 +507,6 @@ pub(crate) fn verifier_parallel<Fp: PrimeFiniteField + swanky_field_fft::FieldFo
     let reconstructed_hash = *h1_on_coms(&coms).as_ref();
 
     // line BAVC.Verify::16
-    debug_assert_eq!(com, reconstructed_hash);
 
     // line VOLE.V::3
     if com != reconstructed_hash {
@@ -635,7 +632,6 @@ pub(crate) fn verifier_parallel<Fp: PrimeFiniteField + swanky_field_fft::FieldFo
 
     // line VOLE.V:13
 
-    debug_assert_eq!(*h_small.as_ref(), *h1.as_ref());
     for i in 0..h_small.as_ref().len() {
         if h_small.as_ref()[i] != h1.as_ref()[i] {
             is_verifier = false;

@@ -21,9 +21,11 @@ pub mod circuit_validator;
 pub mod higher_degree_commitment;
 pub mod parameters;
 pub mod proof;
+pub mod proof_prime;
 pub mod vole;
 
 pub use proof::Proof;
+pub use proof_prime::Proof as PrimeProof;
 pub mod vole_prime;
 
 #[cfg(feature = "bench")]
